@@ -418,7 +418,13 @@ class WifiChessSession(
     }
 
     fun connectToHost(host: WifiHost) {
-        if (role != WifiRole.GUEST || closed) return
+        if (
+            role != WifiRole.GUEST ||
+            closed ||
+            _state.value.status == WifiStatus.CONNECTING ||
+            _state.value.status == WifiStatus.CONNECTED
+        ) return
+
         stopDiscovery()
         stopBroadcastScanner()
 
@@ -464,14 +470,28 @@ class WifiChessSession(
 
                 if (!closed) {
                     closePeerConnection()
-                    startDiscovery()
+                    _state.value = WifiSessionState(
+                        status = WifiStatus.DISCOVERING,
+                        message = "Connection ended. Searching for the host again...",
+                        hosts = emptyList()
+                    )
+                    delay(1_500)
+                    if (!closed) startDiscovery()
                 }
             } catch (error: Exception) {
+                closePeerConnection()
                 if (!closed) {
-                    closePeerConnection()
-                    failSession(
-                        describeNetworkError(error, "Could not connect to the selected host.")
+                    val reason = describeNetworkError(
+                        error,
+                        "Could not connect to the selected host."
                     )
+                    _state.value = WifiSessionState(
+                        status = WifiStatus.DISCOVERING,
+                        message = "$reason Searching again automatically...",
+                        hosts = emptyList()
+                    )
+                    delay(2_000)
+                    if (!closed) startDiscovery()
                 }
             }
         }
