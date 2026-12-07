@@ -33,7 +33,8 @@ data class ChessMove(
 
 enum class GameMode {
     COMPUTER_VS_PLAYER,
-    PLAYER_VS_PLAYER
+    PLAYER_VS_PLAYER,
+    WIFI_MULTIPLAYER
 }
 
 enum class Difficulty {
