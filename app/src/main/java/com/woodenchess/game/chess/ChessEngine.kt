@@ -110,6 +110,9 @@ object ChessEngine {
         )
     }
 
+    // Determines the current position status.
+    // Automatic draws: 75-move rule, fivefold repetition,
+    // and insufficient mating material.
     fun status(position: ChessPosition): PositionStatus {
         val moves = legalMoves(position)
         val inCheck = isKingInCheck(position, position.turn)
@@ -122,9 +125,12 @@ object ChessEngine {
             }
         }
 
+        val currentKey = positionKey(position)
+        val repetitions = position.repetitions[currentKey] ?: 0
+
         if (
-            position.halfmoveClock >= 100 ||
-            position.repetitions.values.any { it >= 3 } ||
+            position.halfmoveClock >= 150 ||
+            repetitions >= 5 ||
             isInsufficientMaterial(position)
         ) {
             return PositionStatus.DRAW
@@ -135,6 +141,21 @@ object ChessEngine {
         } else {
             PositionStatus.ACTIVE
         }
+    }
+
+    // A player may claim a draw after 50 moves by each side
+    // without a pawn move or capture, or by threefold repetition.
+    fun canClaimDraw(position: ChessPosition): Boolean {
+        val currentKey = positionKey(position)
+        val repetitions = position.repetitions[currentKey] ?: 0
+
+        return (
+            position.halfmoveClock >= 100 &&
+            position.halfmoveClock < 150
+        ) || (
+            repetitions >= 3 &&
+            repetitions < 5
+        )
     }
 
     private fun pseudoLegalMoves(
@@ -205,7 +226,8 @@ object ChessEngine {
 
         val oneStep = row + direction
 
-        if (inside(oneStep, col) &&
+        if (
+            inside(oneStep, col) &&
             position.board[index(oneStep, col)] == null
         ) {
             addPawnMoveOrPromotions(
@@ -246,9 +268,7 @@ object ChessEngine {
                 ep.row == targetRow &&
                 ep.col == targetCol
             ) {
-                moves.add(
-                    ChessMove(row, col, targetRow, targetCol)
-                )
+                moves.add(ChessMove(row, col, targetRow, targetCol))
             }
         }
     }
@@ -276,9 +296,7 @@ object ChessEngine {
                 )
             }
         } else {
-            moves.add(
-                ChessMove(fromRow, fromCol, toRow, toCol)
-            )
+            moves.add(ChessMove(fromRow, fromCol, toRow, toCol))
         }
     }
 
@@ -434,8 +452,7 @@ object ChessEngine {
         col: Int,
         byColor: PieceColor
     ): Boolean {
-        val pawnDirection =
-            if (byColor == PieceColor.WHITE) 1 else -1
+        val pawnDirection = if (byColor == PieceColor.WHITE) 1 else -1
 
         for (dc in listOf(-1, 1)) {
             val r = row + pawnDirection
@@ -557,10 +574,8 @@ object ChessEngine {
             movingPiece.type == PieceType.KING &&
             kotlin.math.abs(move.toCol - move.fromCol) == 2
         ) {
-            val rookFromCol =
-                if (move.toCol == 6) 7 else 0
-            val rookToCol =
-                if (move.toCol == 6) 5 else 3
+            val rookFromCol = if (move.toCol == 6) 7 else 0
+            val rookToCol = if (move.toCol == 6) 5 else 3
 
             val rookFrom = index(move.fromRow, rookFromCol)
             val rookTo = index(move.fromRow, rookToCol)
@@ -634,10 +649,8 @@ object ChessEngine {
         )
 
         val key = positionKey(next)
-        val updatedRepetitions =
-            next.repetitions.toMutableMap()
-        updatedRepetitions[key] =
-            (updatedRepetitions[key] ?: 0) + 1
+        val updatedRepetitions = next.repetitions.toMutableMap()
+        updatedRepetitions[key] = (updatedRepetitions[key] ?: 0) + 1
 
         next = next.copy(repetitions = updatedRepetitions)
         return next
@@ -684,9 +697,9 @@ object ChessEngine {
 
         if (nonKings.all { it.type == PieceType.BISHOP }) {
             val bishopSquares = position.board.mapIndexedNotNull {
-                    index, piece ->
+                    boardIndex, piece ->
                 if (piece?.type == PieceType.BISHOP) {
-                    (index / SIZE + index % SIZE) % 2
+                    (boardIndex / SIZE + boardIndex % SIZE) % 2
                 } else {
                     null
                 }
@@ -710,6 +723,7 @@ object ChessEngine {
                     PieceType.KNIGHT -> "N"
                     PieceType.PAWN -> "P"
                 }
+
                 if (piece.color == PieceColor.WHITE) {
                     symbol
                 } else {
