@@ -47,6 +47,16 @@ fun GameScreen(
         WifiRole.GUEST -> PieceColor.BLACK
         null -> PieceColor.WHITE
     }
+    val topPlayerColor = if (mode == GameMode.WIFI_MULTIPLAYER) {
+        localColor.opposite()
+    } else {
+        PieceColor.BLACK
+    }
+    val bottomPlayerColor = if (mode == GameMode.WIFI_MULTIPLAYER) {
+        localColor
+    } else {
+        PieceColor.WHITE
+    }
 
     val wifiState by (
         wifiSession?.state?.collectAsState()
@@ -400,15 +410,21 @@ fun GameScreen(
                 GameMode.COMPUTER_VS_PLAYER -> "BLACK • COMPUTER"
                 GameMode.PLAYER_VS_PLAYER -> "BLACK • PLAYER 2"
                 GameMode.WIFI_MULTIPLAYER ->
-                    if (localColor == PieceColor.BLACK) "BLACK • YOU" else "BLACK • OPPONENT"
+                    "${topPlayerColor.name} • OPPONENT"
             },
             subtitle = when (mode) {
                 GameMode.COMPUTER_VS_PLAYER -> "Difficulty: $difficulty"
                 GameMode.PLAYER_VS_PLAYER -> "Local multiplayer"
-                GameMode.WIFI_MULTIPLAYER -> "Wi-Fi player"
+                GameMode.WIFI_MULTIPLAYER -> "Wi-Fi opponent"
             },
-            time = formatTime(clockState.blackMillis),
-            active = clockState.activeColor == PieceColor.BLACK &&
+            time = formatTime(
+                if (topPlayerColor == PieceColor.WHITE) {
+                    clockState.whiteMillis
+                } else {
+                    clockState.blackMillis
+                }
+            ),
+            active = clockState.activeColor == topPlayerColor &&
                 clockState.isRunning
         )
 
@@ -420,7 +436,12 @@ fun GameScreen(
             legalMoves = legalMoves,
             onSquareClick = { row, col -> handleSquareClick(row, col) },
             modifier = Modifier.fillMaxWidth(),
-            lastMove = lastMove
+            lastMove = lastMove,
+            orientation = if (mode == GameMode.WIFI_MULTIPLAYER) {
+                localColor
+            } else {
+                PieceColor.WHITE
+            }
         )
 
         Spacer(Modifier.height(12.dp))
@@ -430,15 +451,21 @@ fun GameScreen(
                 GameMode.COMPUTER_VS_PLAYER -> "WHITE • YOU"
                 GameMode.PLAYER_VS_PLAYER -> "WHITE • PLAYER 1"
                 GameMode.WIFI_MULTIPLAYER ->
-                    if (localColor == PieceColor.WHITE) "WHITE • YOU" else "WHITE • OPPONENT"
+                    "${bottomPlayerColor.name} • YOU"
             },
             subtitle = when (mode) {
                 GameMode.COMPUTER_VS_PLAYER -> "Your side"
                 GameMode.PLAYER_VS_PLAYER -> "Local multiplayer"
-                GameMode.WIFI_MULTIPLAYER -> "Wi-Fi player"
+                GameMode.WIFI_MULTIPLAYER -> "Your side • Wi-Fi"
             },
-            time = formatTime(clockState.whiteMillis),
-            active = clockState.activeColor == PieceColor.WHITE &&
+            time = formatTime(
+                if (bottomPlayerColor == PieceColor.WHITE) {
+                    clockState.whiteMillis
+                } else {
+                    clockState.blackMillis
+                }
+            ),
+            active = clockState.activeColor == bottomPlayerColor &&
                 clockState.isRunning
         )
 
