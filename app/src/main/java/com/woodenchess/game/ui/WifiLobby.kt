@@ -114,6 +114,14 @@ fun WifiLobby(
             fontSize = 13.sp
         )
 
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            "Turn off VPN on both phones. Avoid guest Wi-Fi or router settings called AP Isolation / Client Isolation.",
+            color = LobbyAccent,
+            fontSize = 11.sp
+        )
+
         Spacer(Modifier.height(24.dp))
 
         LobbySection {
