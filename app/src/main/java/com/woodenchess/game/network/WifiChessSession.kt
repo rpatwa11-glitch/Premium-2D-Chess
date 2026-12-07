@@ -172,12 +172,9 @@ class WifiChessSession(
                     }
 
                     override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
-                        if (!closed) {
-                            _state.value = WifiSessionState(
-                                status = WifiStatus.ERROR,
-                                message = "Could not advertise this game (NSD error $errorCode). Check Wi-Fi and try again."
-                            )
-                        }
+                        failSession(
+                            "Could not advertise this game (NSD error $errorCode). Check Wi-Fi and try again."
+                        )
                         runCatching { server.close() }
                     }
 
@@ -328,7 +325,7 @@ class WifiChessSession(
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                runCatching { nsdManager.stopServiceDiscovery(this) }
+                if (discoveryListener === this) discoveryListener = null
             }
         }
 
