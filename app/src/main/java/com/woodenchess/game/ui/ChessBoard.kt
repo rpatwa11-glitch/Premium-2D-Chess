@@ -24,9 +24,9 @@ import com.woodenchess.game.chess.ChessPiece
 import com.woodenchess.game.chess.PieceColor
 import com.woodenchess.game.chess.PieceType
 
-private val WoodDark = Color(0xFF59351F)
-private val WoodLight = Color(0xFFC99B64)
-private val Ivory = Color(0xFFF6E9CE)
+private val WoodDark = Color(0xFF432719)
+private val WoodLight = Color(0xFFAE7B4B)
+private val Ivory = Color(0xFFFFEFD0)
 private val Selected = Color(0x8873B76B)
 private val LegalDot = Color(0x99513C27)
 
@@ -49,9 +49,9 @@ fun ChessBoard(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFFB98B55),
-                        Color(0xFF694329),
-                        Color(0xFF3B2418)
+                        Color(0xFF9A6A3E),
+                        Color(0xFF5A351F),
+                        Color(0xFF321D13)
                     )
                 )
             )
@@ -149,15 +149,15 @@ private fun ChessPieceView(piece: ChessPiece) {
 
     Text(
         text = symbol,
-        fontSize = 34.sp,
+        fontSize = 46.sp,
         fontWeight = FontWeight.Bold,
         color = if (piece.color == PieceColor.WHITE) {
             Ivory
         } else {
-            Color(0xFF241B16)
+            Color(0xFF1D120C)
         },
         modifier = Modifier.fillMaxSize(),
         textAlign = TextAlign.Center,
-        lineHeight = 38.sp
+        lineHeight = 48.sp
     )
 }
