@@ -429,6 +429,17 @@ fun GameScreen(
         }
     }
 
+    LaunchedEffect(wifiSession, wifiState.status, wifiState.hosts) {
+        if (
+            mode == GameMode.WIFI_MULTIPLAYER &&
+            localColor == PieceColor.BLACK &&
+            wifiState.status == WifiStatus.DISCOVERING &&
+            wifiState.hosts.isNotEmpty()
+        ) {
+            wifiSession?.connectToHost(wifiState.hosts.first())
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
