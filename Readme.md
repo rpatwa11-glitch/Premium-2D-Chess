@@ -23,7 +23,9 @@ A Premium 2D Wooden Chess Game for Android.
    - Host remains available after a guest disconnects; guest automatically searches and reconnects again
    - Failed connection attempts retry automatically
    - Reconnection restores the host's legal move history and both clocks
-   - TCP keep-alive, periodic heartbeat and a temporary Wi-Fi low-latency lock help maintain the live session
+   - Host-only heartbeat replies reduce simultaneous ping traffic; a longer 60-second silence threshold tolerates hotspot pauses
+   - A temporary Wi-Fi low-latency lock and CPU wake lock are held only while the LAN session is active
+   - Disconnect messages retain the socket-level reason for diagnosis
    - Both phones must run the same app version and should avoid VPNs and guest networks with client isolation
 
 ## Time Controls
