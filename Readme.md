@@ -20,8 +20,10 @@ A Premium 2D Wooden Chess Game for Android.
    - Both phones must already be on the same Wi-Fi network or phone hotspot
    - Host plays White; guest plays Black, with each player's pieces at the bottom
    - Moves, restart and draw claims are synchronized locally
+   - Host remains available after a guest disconnects; guest automatically searches again
+   - Reconnection restores the host's legal move history and both clocks
    - TCP keep-alive, periodic heartbeat and a temporary Wi-Fi low-latency lock help maintain the live session
-   - Both phones should avoid VPNs and guest networks with client isolation
+   - Both phones must run the same app version and should avoid VPNs and guest networks with client isolation
 
 ## Time Controls
 
