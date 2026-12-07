@@ -418,9 +418,13 @@ class WifiChessSession(
                 listener
             )
         } catch (error: Exception) {
-            failSession(
-                describeNetworkError(error, "Could not search for nearby games.")
-            )
+            if (!closed) {
+                _state.value = _state.value.copy(
+                    status = WifiStatus.DISCOVERING,
+                    message = "Android service discovery unavailable. Continuing with hotspot broadcast search."
+                )
+            }
+            stopDiscovery()
         }
     }
 
