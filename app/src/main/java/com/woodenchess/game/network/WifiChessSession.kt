@@ -448,7 +448,9 @@ class WifiChessSession(
                 writer.flush()
 
                 if (reader.readLine() != "ACCEPT") {
-                    throw IOException("The selected host did not accept the connection.")
+                    throw IOException(
+                        "The phones may be running different Wooden Chess versions. Install the same latest APK on both phones and try again."
+                    )
                 }
 
                 peer.soTimeout = 0
