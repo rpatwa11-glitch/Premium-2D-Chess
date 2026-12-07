@@ -204,8 +204,8 @@ fun HomeScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             SelectionCard(
-                title = "Wi-Fi Multiplayer",
-                subtitle = "Play on two phones over the same Wi-Fi",
+                title = "Nearby Multiplayer",
+                subtitle = "Offline play on two nearby phones",
                 selected = selectedMode == GameMode.WIFI_MULTIPLAYER,
                 onClick = { onModeSelected(GameMode.WIFI_MULTIPLAYER) }
             )
