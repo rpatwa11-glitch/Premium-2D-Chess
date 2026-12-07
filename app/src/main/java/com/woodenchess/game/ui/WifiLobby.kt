@@ -255,13 +255,7 @@ fun WifiLobby(
 
             connectionState.hosts.forEach { host ->
                 Spacer(Modifier.height(12.dp))
-                HostCard(
-                    host = host,
-                    enabled = connectionState.status == WifiStatus.DISCOVERING,
-                    onConnect = {
-                        session?.connectToHost(host)
-                    }
-                )
+                HostCard(host = host)
             }
 
             if (connectionState.status == WifiStatus.CONNECTING) {
@@ -304,11 +298,7 @@ fun WifiLobby(
 }
 
 @Composable
-private fun HostCard(
-    host: WifiHost,
-    enabled: Boolean,
-    onConnect: () -> Unit
-) {
+private fun HostCard(host: WifiHost) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -332,17 +322,12 @@ private fun HostCard(
 
         Spacer(Modifier.height(8.dp))
 
-        Button(
-            onClick = onConnect,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = LobbyAccent,
-                contentColor = LobbyBackground
-            )
-        ) {
-            Text("CONNECT", fontWeight = FontWeight.Bold)
-        }
+        Text(
+            "CONNECTING AUTOMATICALLY...",
+            color = LobbyAccent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
