@@ -52,9 +52,9 @@ fun ChessBoard(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF9A6A3E),
-                        Color(0xFF5A351F),
-                        Color(0xFF321D13)
+                        Color(0xFF66776B),
+                        Color(0xFF47584D),
+                        Color(0xFF2E3B34)
                     )
                 )
             )
@@ -82,7 +82,7 @@ fun ChessBoard(
                             for (line in 1..3) {
                                 val y = row * cell + cell * line / 4f
                                 drawLine(
-                                    color = Color(0x18804D25),
+                                    color = Color(0x183D5142),
                                     start = Offset(col * cell + 3f, y),
                                     end = Offset((col + 1) * cell - 3f, y),
                                     strokeWidth = 1f
@@ -98,7 +98,7 @@ fun ChessBoard(
                             )
                         }
 
-                        if (lastMove?.toRow == row && lastMove.toCol == col) {
+                        if (lastMove?.let { it.toRow == row && it.toCol == col } == true) {
                             drawRect(
                                 color = LastMoveGreen,
                                 topLeft = Offset(col * cell, row * cell),
