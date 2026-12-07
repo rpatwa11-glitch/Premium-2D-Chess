@@ -18,7 +18,10 @@ A Premium 2D Wooden Chess Game for Android.
    - One phone hosts a room and shares its local IP address and 6-digit PIN
    - The other phone joins using that IP address and PIN
    - Host plays White; guest plays Black
+   - Each player sees their own pieces and player panel at the bottom
    - Moves, restart and draw claims are synchronized locally
+   - TCP keep-alive, periodic heartbeat and a temporary Wi-Fi low-latency lock help maintain the live session
+   - Both phones should avoid VPNs and guest networks with client isolation
 
 ## Time Controls
 
