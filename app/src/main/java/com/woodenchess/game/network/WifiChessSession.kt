@@ -152,6 +152,9 @@ class WifiChessSession(
     private var discoveryListener: NsdManager.DiscoveryListener? = null
 
     @Volatile
+    private var discoveryGeneration: Long = 0L
+
+    @Volatile
     private var registrationListener: NsdManager.RegistrationListener? = null
 
     @Volatile
@@ -171,7 +174,10 @@ class WifiChessSession(
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
                 registeredService = info
-                if (!closed && _state.value.status != WifiStatus.CONNECTED) {
+                if (
+                    !closed &&
+                    _state.value.status in setOf(WifiStatus.STARTING, WifiStatus.HOSTING)
+                ) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.HOSTING,
                         message = "Host is visible. Waiting for the other player."
@@ -180,7 +186,7 @@ class WifiChessSession(
             }
 
             override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
-                if (!closed) {
+                if (!closed && _state.value.status != WifiStatus.CONNECTED) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.HOSTING,
                         message = "Host is running. Nearby search is using local Wi-Fi fallback."
@@ -204,10 +210,12 @@ class WifiChessSession(
                 listener
             )
         } catch (_: Exception) {
-            _state.value = _state.value.copy(
-                status = WifiStatus.HOSTING,
-                message = "Host is running. Nearby search is using local Wi-Fi fallback."
-            )
+            if (_state.value.status != WifiStatus.CONNECTED) {
+                _state.value = _state.value.copy(
+                    status = WifiStatus.HOSTING,
+                    message = "Host is running. Nearby search is using local Wi-Fi fallback."
+                )
+            }
         }
     }
 
@@ -323,6 +331,7 @@ class WifiChessSession(
 
     fun startDiscovery() {
         if (role != WifiRole.GUEST || closed) return
+        val generation = ++discoveryGeneration
         acquireNetworkLocks()
 
         _state.value = WifiSessionState(
@@ -333,7 +342,11 @@ class WifiChessSession(
 
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
-                if (!closed) {
+                if (
+                    !closed &&
+                    generation == discoveryGeneration &&
+                    _state.value.status == WifiStatus.DISCOVERING
+                ) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.DISCOVERING,
                         message = "Searching for nearby hosts..."
@@ -344,6 +357,8 @@ class WifiChessSession(
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (
                     closed ||
+                    generation != discoveryGeneration ||
+                    _state.value.status != WifiStatus.DISCOVERING ||
                     !serviceInfo.serviceType.contains("_woodenchess._tcp")
                 ) return
 
@@ -360,6 +375,11 @@ class WifiChessSession(
 
                         override fun onServiceResolved(info: NsdServiceInfo) {
                             resolvingNames.remove(name)
+                            if (
+                                closed ||
+                                generation != discoveryGeneration ||
+                                _state.value.status != WifiStatus.DISCOVERING
+                            ) return
                             val address = info.host
                                 ?.takeIf { it is Inet4Address }
                                 ?.hostAddress
@@ -386,6 +406,11 @@ class WifiChessSession(
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
+                if (
+                    closed ||
+                    generation != discoveryGeneration ||
+                    _state.value.status != WifiStatus.DISCOVERING
+                ) return
                 val updated = _state.value.hosts.filterNot {
                     it.serviceName == serviceInfo.serviceName
                 }
@@ -396,7 +421,11 @@ class WifiChessSession(
             override fun onDiscoveryStopped(serviceType: String) = Unit
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                if (!closed) {
+                if (
+                    !closed &&
+                    generation == discoveryGeneration &&
+                    _state.value.status == WifiStatus.DISCOVERING
+                ) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.DISCOVERING,
                         message = "Using local Wi-Fi search fallback (NSD error $errorCode)..."
@@ -406,7 +435,9 @@ class WifiChessSession(
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                if (discoveryListener === this) discoveryListener = null
+                if (generation == discoveryGeneration && discoveryListener === this) {
+                    discoveryListener = null
+                }
             }
         }
 
@@ -418,22 +449,29 @@ class WifiChessSession(
                 listener
             )
         } catch (error: Exception) {
-            if (!closed) {
+            if (
+                !closed &&
+                generation == discoveryGeneration &&
+                _state.value.status == WifiStatus.DISCOVERING
+            ) {
                 _state.value = _state.value.copy(
                     status = WifiStatus.DISCOVERING,
                     message = "Android service discovery unavailable. Continuing with hotspot broadcast search."
                 )
             }
-            stopDiscovery()
+            if (generation == discoveryGeneration) stopDiscovery()
         }
     }
 
     fun connectToHost(host: WifiHost) {
+        val currentState = _state.value
         if (
             role != WifiRole.GUEST ||
             closed ||
-            _state.value.status == WifiStatus.CONNECTING ||
-            _state.value.status == WifiStatus.CONNECTED
+            currentState.status != WifiStatus.DISCOVERING ||
+            currentState.hosts.none {
+                it.address == host.address && it.port == host.port
+            }
         ) return
 
         stopDiscovery()
@@ -730,7 +768,12 @@ class WifiChessSession(
     }
 
     private fun parseBroadcastHost(message: String, address: String?) {
-        if (address.isNullOrBlank()) return
+        if (
+            address.isNullOrBlank() ||
+            closed ||
+            role != WifiRole.GUEST ||
+            _state.value.status != WifiStatus.DISCOVERING
+        ) return
         val parts = message.split('|')
         if (parts.size != 3 || parts[0] != "HOST") return
 
@@ -770,9 +813,12 @@ class WifiChessSession(
     }
 
     private fun stopDiscovery() {
-        val listener = discoveryListener ?: return
+        discoveryGeneration++
+        val listener = discoveryListener
         discoveryListener = null
-        runCatching { nsdManager.stopServiceDiscovery(listener) }
+        if (listener != null) {
+            runCatching { nsdManager.stopServiceDiscovery(listener) }
+        }
     }
 
     private fun unregisterService() {
