@@ -1,4 +1,3 @@
-
 package com.woodenchess.game.ui
 
 import androidx.compose.foundation.background
@@ -16,45 +15,53 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.woodenchess.game.chess.*
+import com.woodenchess.game.network.WifiChessSession
+import com.woodenchess.game.network.WifiCommand
+import com.woodenchess.game.network.WifiRole
+import com.woodenchess.game.network.WifiSessionState
+import com.woodenchess.game.network.WifiStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val Background = Color(0xFF21150F)
-private val Panel = Color(0xFF38251A)
-private val Gold = Color(0xFFD8AE68)
-private val Cream = Color(0xFFF5E8D0)
+private val Background = Color(0xFF1D2521)
+private val Panel = Color(0xFF303D35)
+private val Sage = Color(0xFFA9B9A0)
+private val Cream = Color(0xFFE2E6DC)
+private val Muted = Color(0xFFB7C0B4)
 
 @Composable
 fun GameScreen(
     mode: GameMode,
     difficulty: Difficulty,
     timeMinutes: Int,
+    wifiSession: WifiChessSession? = null,
     onExit: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
 
-    var position by remember {
-        mutableStateOf(ChessEngine.initialPosition())
+    val localColor = when (wifiSession?.role) {
+        WifiRole.HOST -> PieceColor.WHITE
+        WifiRole.GUEST -> PieceColor.BLACK
+        null -> PieceColor.WHITE
     }
 
+    val wifiState by (
+        wifiSession?.state?.collectAsState()
+            ?: remember { mutableStateOf(WifiSessionState()) }
+        )
+
+    var position by remember { mutableStateOf(ChessEngine.initialPosition()) }
     var selected by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var lastMove by remember { mutableStateOf<ChessMove?>(null) }
+    var lastMoveHistory by remember { mutableStateOf(listOf<ChessMove?>(null)) }
 
-    var history by remember {
-        mutableStateOf(listOf(position))
-    }
-
-    var status by remember {
-        mutableStateOf(ChessEngine.status(position))
-    }
-
+    var history by remember { mutableStateOf(listOf(position)) }
+    var status by remember { mutableStateOf(ChessEngine.status(position)) }
     var isThinking by remember { mutableStateOf(false) }
     var aiJob by remember { mutableStateOf<Job?>(null) }
-
-    var pendingPromotion by remember {
-        mutableStateOf<List<ChessMove>>(emptyList())
-    }
+    var pendingPromotion by remember { mutableStateOf<List<ChessMove>>(emptyList()) }
 
     var clockState by remember(timeMinutes) {
         mutableStateOf(
@@ -91,45 +98,56 @@ fun GameScreen(
 
     DisposableEffect(clock) {
         clock.start(PieceColor.WHITE)
-
         onDispose {
             aiJob?.cancel()
             clock.dispose()
         }
     }
 
-    val gameOver = status == PositionStatus.CHECKMATE ||
+    val gameOver =
+        status == PositionStatus.CHECKMATE ||
         status == PositionStatus.STALEMATE ||
         status == PositionStatus.DRAW ||
         clockState.timedOutColor != null
+
+    val isLocalTurn = when (mode) {
+        GameMode.COMPUTER_VS_PLAYER ->
+            position.turn == PieceColor.WHITE
+        GameMode.PLAYER_VS_PLAYER -> true
+        GameMode.WIFI_MULTIPLAYER ->
+            position.turn == localColor &&
+                wifiState.status == WifiStatus.CONNECTED
+    }
 
     val claimDrawAvailable =
         !gameOver &&
         !isThinking &&
         pendingPromotion.isEmpty() &&
-        !(
-            mode == GameMode.COMPUTER_VS_PLAYER &&
-                position.turn == PieceColor.BLACK
-            ) &&
+        isLocalTurn &&
         ChessEngine.canClaimDraw(position)
 
     val legalMoves = remember(position, selected) {
         selected?.let {
-            ChessEngine.legalMovesFrom(
-                position,
-                it.first,
-                it.second
-            )
+            ChessEngine.legalMovesFrom(position, it.first, it.second)
         } ?: emptyList()
     }
 
-    fun applyMove(move: ChessMove): ChessPosition? {
+    fun applyMove(
+        move: ChessMove,
+        sendToPeer: Boolean = true
+    ): ChessPosition? {
         val next = ChessEngine.makeMove(position, move) ?: return null
 
         position = next
         history = history + next
+        lastMove = move
+        lastMoveHistory = lastMoveHistory + move
         selected = null
         status = ChessEngine.status(next)
+
+        if (mode == GameMode.WIFI_MULTIPLAYER && sendToPeer) {
+            wifiSession?.sendMove(move)
+        }
 
         clock.switchTurn()
 
@@ -142,8 +160,59 @@ fun GameScreen(
         }
 
         clockHistory = clockHistory + clock.currentState()
-
         return next
+    }
+
+    fun resetGame(notifyPeer: Boolean = true) {
+        aiJob?.cancel()
+        isThinking = false
+        pendingPromotion = emptyList()
+
+        if (mode == GameMode.WIFI_MULTIPLAYER && notifyPeer) {
+            wifiSession?.sendRestart()
+        }
+
+        val fresh = ChessEngine.initialPosition()
+        position = fresh
+        history = listOf(fresh)
+        selected = null
+        lastMove = null
+        lastMoveHistory = listOf(null)
+        status = ChessEngine.status(fresh)
+
+        clock.reset(timeMinutes)
+        clock.start(PieceColor.WHITE)
+        clockHistory = listOf(clock.currentState())
+    }
+
+    fun undoMove() {
+        if (
+            history.size <= 1 ||
+            gameOver ||
+            mode == GameMode.WIFI_MULTIPLAYER
+        ) return
+
+        aiJob?.cancel()
+        isThinking = false
+        pendingPromotion = emptyList()
+
+        val removeCount = if (
+            mode == GameMode.COMPUTER_VS_PLAYER &&
+            history.size >= 3
+        ) 2 else 1
+
+        val newSize = (history.size - removeCount).coerceAtLeast(1)
+        history = history.take(newSize)
+        position = history.last()
+
+        lastMoveHistory = lastMoveHistory.take(newSize)
+        lastMove = lastMoveHistory.lastOrNull()
+
+        clockHistory = clockHistory.take(newSize)
+        clock.restore(clockHistory.last())
+
+        selected = null
+        status = ChessEngine.status(position)
     }
 
     fun claimDraw() {
@@ -152,6 +221,11 @@ fun GameScreen(
         status = PositionStatus.DRAW
         selected = null
         pendingPromotion = emptyList()
+
+        if (mode == GameMode.WIFI_MULTIPLAYER) {
+            wifiSession?.sendDrawClaim()
+        }
+
         aiJob?.cancel()
         isThinking = false
         clock.pause()
@@ -162,8 +236,8 @@ fun GameScreen(
         if (afterHumanMove.turn != PieceColor.BLACK) return
 
         isThinking = true
-
         aiJob?.cancel()
+
         aiJob = scope.launch {
             val move = withContext(Dispatchers.Default) {
                 ChessAI.chooseMove(afterHumanMove, difficulty)
@@ -182,15 +256,14 @@ fun GameScreen(
     }
 
     fun handleSquareClick(row: Int, col: Int) {
-        if (gameOver || isThinking || pendingPromotion.isNotEmpty()) return
-
         if (
-            mode == GameMode.COMPUTER_VS_PLAYER &&
-            position.turn == PieceColor.BLACK
+            gameOver ||
+            isThinking ||
+            pendingPromotion.isNotEmpty() ||
+            !isLocalTurn
         ) return
 
         val current = position.board[row * 8 + col]
-
         val matchingMoves = legalMoves.filter {
             it.toRow == row && it.toCol == col
         }
@@ -202,9 +275,7 @@ fun GameScreen(
                 }
             } else {
                 val next = applyMove(matchingMoves.first())
-                if (next != null) {
-                    startComputerMove(next)
-                }
+                if (next != null) startComputerMove(next)
             }
         } else if (
             current != null &&
@@ -216,46 +287,38 @@ fun GameScreen(
         }
     }
 
-    fun resetGame() {
-        aiJob?.cancel()
-        isThinking = false
-        pendingPromotion = emptyList()
+    LaunchedEffect(wifiSession) {
+        wifiSession?.incoming?.collect { command ->
+            when (command) {
+                is WifiCommand.Move -> {
+                    if (
+                        mode == GameMode.WIFI_MULTIPLAYER &&
+                        position.turn != localColor &&
+                        clock.currentState().timedOutColor == null
+                    ) {
+                        applyMove(command.move, sendToPeer = false)
+                    }
+                }
 
-        val fresh = ChessEngine.initialPosition()
+                WifiCommand.Restart -> {
+                    if (mode == GameMode.WIFI_MULTIPLAYER) {
+                        resetGame(notifyPeer = false)
+                    }
+                }
 
-        position = fresh
-        history = listOf(fresh)
-        selected = null
-        status = ChessEngine.status(fresh)
-
-        clock.reset(timeMinutes)
-        clock.start(PieceColor.WHITE)
-
-        clockHistory = listOf(clock.currentState())
-    }
-
-    fun undoMove() {
-        if (history.size <= 1 || gameOver) return
-
-        aiJob?.cancel()
-        isThinking = false
-        pendingPromotion = emptyList()
-
-        val removeCount = if (
-            mode == GameMode.COMPUTER_VS_PLAYER &&
-            history.size >= 3
-        ) 2 else 1
-
-        val newSize = (history.size - removeCount).coerceAtLeast(1)
-
-        history = history.take(newSize)
-        position = history.last()
-
-        clockHistory = clockHistory.take(newSize)
-        clock.restore(clockHistory.last())
-
-        selected = null
-        status = ChessEngine.status(position)
+                WifiCommand.DrawClaim -> {
+                    if (
+                        mode == GameMode.WIFI_MULTIPLAYER &&
+                        status != PositionStatus.CHECKMATE &&
+                        status != PositionStatus.STALEMATE
+                    ) {
+                        status = PositionStatus.DRAW
+                        pendingPromotion = emptyList()
+                        clock.pause()
+                    }
+                }
+            }
+        }
     }
 
     Column(
@@ -265,9 +328,9 @@ fun GameScreen(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xFF4B3020),
+                        Color(0xFF29362E),
                         Background,
-                        Color(0xFF160F0B)
+                        Color(0xFF17201C)
                     )
                 )
             )
@@ -285,7 +348,7 @@ fun GameScreen(
             ) {
                 Text(
                     "← BACK",
-                    color = Gold,
+                    color = Sage,
                     fontSize = 12.sp,
                     maxLines = 1,
                     softWrap = false
@@ -294,7 +357,7 @@ fun GameScreen(
 
             Text(
                 "WOODEN CHESS",
-                color = Gold,
+                color = Sage,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -307,7 +370,7 @@ fun GameScreen(
             ) {
                 Text(
                     "RESET",
-                    color = Gold,
+                    color = Sage,
                     fontSize = 12.sp,
                     maxLines = 1,
                     softWrap = false
@@ -315,18 +378,33 @@ fun GameScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        if (mode == GameMode.WIFI_MULTIPLAYER) {
+            Text(
+                if (wifiState.status == WifiStatus.CONNECTED) {
+                    "WI-FI CONNECTED • LOCAL NETWORK"
+                } else {
+                    "WI-FI: ${wifiState.message}"
+                },
+                color = if (wifiState.status == WifiStatus.CONNECTED) Sage else Muted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(8.dp))
+        } else {
+            Spacer(Modifier.height(10.dp))
+        }
 
         PlayerPanel(
-            name = if (mode == GameMode.COMPUTER_VS_PLAYER) {
-                "BLACK • COMPUTER"
-            } else {
-                "BLACK • PLAYER 2"
+            name = when (mode) {
+                GameMode.COMPUTER_VS_PLAYER -> "BLACK • COMPUTER"
+                GameMode.PLAYER_VS_PLAYER -> "BLACK • PLAYER 2"
+                GameMode.WIFI_MULTIPLAYER ->
+                    if (localColor == PieceColor.BLACK) "BLACK • YOU" else "BLACK • OPPONENT"
             },
-            subtitle = if (mode == GameMode.COMPUTER_VS_PLAYER) {
-                "Difficulty: $difficulty"
-            } else {
-                "Local multiplayer"
+            subtitle = when (mode) {
+                GameMode.COMPUTER_VS_PLAYER -> "Difficulty: $difficulty"
+                GameMode.PLAYER_VS_PLAYER -> "Local multiplayer"
+                GameMode.WIFI_MULTIPLAYER -> "Wi-Fi player"
             },
             time = formatTime(clockState.blackMillis),
             active = clockState.activeColor == PieceColor.BLACK &&
@@ -339,17 +417,25 @@ fun GameScreen(
             board = position.board,
             selectedSquare = selected,
             legalMoves = legalMoves,
-            onSquareClick = { row, col ->
-                handleSquareClick(row, col)
-            },
-            modifier = Modifier.fillMaxWidth()
+            onSquareClick = { row, col -> handleSquareClick(row, col) },
+            modifier = Modifier.fillMaxWidth(),
+            lastMove = lastMove
         )
 
         Spacer(Modifier.height(12.dp))
 
         PlayerPanel(
-            name = "WHITE • PLAYER 1",
-            subtitle = "Your side",
+            name = when (mode) {
+                GameMode.COMPUTER_VS_PLAYER -> "WHITE • YOU"
+                GameMode.PLAYER_VS_PLAYER -> "WHITE • PLAYER 1"
+                GameMode.WIFI_MULTIPLAYER ->
+                    if (localColor == PieceColor.WHITE) "WHITE • YOU" else "WHITE • OPPONENT"
+            },
+            subtitle = when (mode) {
+                GameMode.COMPUTER_VS_PLAYER -> "Your side"
+                GameMode.PLAYER_VS_PLAYER -> "Local multiplayer"
+                GameMode.WIFI_MULTIPLAYER -> "Wi-Fi player"
+            },
             time = formatTime(clockState.whiteMillis),
             active = clockState.activeColor == PieceColor.WHITE &&
                 clockState.isRunning
@@ -359,6 +445,10 @@ fun GameScreen(
 
         Text(
             text = when {
+                mode == GameMode.WIFI_MULTIPLAYER &&
+                    wifiState.status != WifiStatus.CONNECTED ->
+                    "WI-FI DISCONNECTED"
+
                 clockState.timedOutColor != null ->
                     "${clockState.timedOutColor} TIME OUT"
 
@@ -376,9 +466,12 @@ fun GameScreen(
                 status == PositionStatus.CHECK ->
                     "${position.turn} IS IN CHECK!"
 
+                !isLocalTurn && mode == GameMode.WIFI_MULTIPLAYER ->
+                    "OPPONENT'S TURN"
+
                 else -> "${position.turn} TO MOVE"
             },
-            color = Gold,
+            color = Sage,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp
         )
@@ -391,7 +484,9 @@ fun GameScreen(
         ) {
             OutlinedButton(
                 onClick = { undoMove() },
-                enabled = history.size > 1 && !gameOver,
+                enabled = history.size > 1 &&
+                    !gameOver &&
+                    mode != GameMode.WIFI_MULTIPLAYER,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("UNDO", color = Cream)
@@ -401,11 +496,11 @@ fun GameScreen(
                 onClick = { resetGame() },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Gold,
+                    containerColor = Sage,
                     contentColor = Background
                 )
             ) {
-                Text("NEW GAME")
+                Text("NEW GAME", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -416,24 +511,28 @@ fun GameScreen(
             enabled = claimDrawAvailable,
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Gold,
+                containerColor = Sage,
                 contentColor = Background,
                 disabledContainerColor = Panel,
-                disabledContentColor = Color.Gray
+                disabledContentColor = Muted
             )
         ) {
-            Text(
-                "CLAIM DRAW",
-                fontWeight = FontWeight.Bold
-            )
+            Text("CLAIM DRAW", fontWeight = FontWeight.Bold)
         }
 
         Spacer(Modifier.height(8.dp))
 
         Text(
-            "Claim available after 50 moves without pawn move/capture " +
-                "or threefold repetition.",
-            color = Color.LightGray,
+            "Green square marks the destination of the latest move.",
+            color = Muted,
+            fontSize = 10.sp
+        )
+
+        Spacer(Modifier.height(5.dp))
+
+        Text(
+            "Draw claim: 50 moves without pawn move/capture or threefold repetition.",
+            color = Muted,
             fontSize = 10.sp
         )
 
@@ -441,21 +540,19 @@ fun GameScreen(
 
         Text(
             "Move ${position.fullmoveNumber}",
-            color = Color.LightGray,
+            color = Muted,
             fontSize = 12.sp
         )
     }
 
     if (pendingPromotion.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = {
-                pendingPromotion = emptyList()
-            },
+            onDismissRequest = { pendingPromotion = emptyList() },
             containerColor = Panel,
             title = {
                 Text(
                     "PROMOTE YOUR PAWN",
-                    color = Gold,
+                    color = Sage,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -466,18 +563,13 @@ fun GameScreen(
                 )
             },
             confirmButton = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     pendingPromotion.forEach { move ->
                         TextButton(
                             onClick = {
                                 val next = applyMove(move)
                                 pendingPromotion = emptyList()
-
-                                if (next != null) {
-                                    startComputerMove(next)
-                                }
+                                if (next != null) startComputerMove(next)
                             }
                         ) {
                             Text(
@@ -488,7 +580,7 @@ fun GameScreen(
                                     PieceType.KNIGHT -> "KNIGHT"
                                     else -> "?"
                                 },
-                                color = Gold,
+                                color = Sage,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -511,7 +603,7 @@ private fun PlayerPanel(
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                if (active) Color(0xFF654326) else Panel,
+                if (active) Color(0xFF405246) else Panel,
                 RoundedCornerShape(12.dp)
             )
             .padding(12.dp),
@@ -521,11 +613,10 @@ private fun PlayerPanel(
         Column {
             Text(
                 name,
-                color = Gold,
+                color = Sage,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp
             )
-
             Text(
                 subtitle,
                 color = Cream,
@@ -535,7 +626,7 @@ private fun PlayerPanel(
 
         Text(
             time,
-            color = if (active) Gold else Cream,
+            color = if (active) Sage else Cream,
             fontWeight = FontWeight.Bold,
             fontSize = 21.sp
         )
@@ -546,6 +637,5 @@ private fun formatTime(milliseconds: Long): String {
     val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
-
     return "%02d:%02d".format(minutes, seconds)
 }
