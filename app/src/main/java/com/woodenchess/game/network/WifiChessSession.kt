@@ -465,17 +465,18 @@ class WifiChessSession(
         broadcastResponderJob = ioScope.launch {
             var socket: DatagramSocket? = null
             try {
-                socket = DatagramSocket(null).apply {
+                val activeSocket = DatagramSocket(null).apply {
                     reuseAddress = true
                     broadcast = true
                     bind(InetSocketAddress(DISCOVERY_PORT))
                 }
-                broadcastResponderSocket = socket
+                socket = activeSocket
+                broadcastResponderSocket = activeSocket
                 val buffer = ByteArray(256)
 
                 while (!closed) {
                     val request = DatagramPacket(buffer, buffer.size)
-                    socket.receive(request)
+                    activeSocket.receive(request)
                     val query = String(
                         request.data,
                         request.offset,
@@ -486,7 +487,7 @@ class WifiChessSession(
                     if (query == DISCOVERY_QUERY) {
                         val replyText = "HOST|$serviceName|$PORT"
                         val reply = replyText.toByteArray(StandardCharsets.UTF_8)
-                        socket.send(
+                        activeSocket.send(
                             DatagramPacket(
                                 reply,
                                 reply.size,
@@ -521,16 +522,17 @@ class WifiChessSession(
 
                     var socket: DatagramSocket? = null
                     try {
-                        socket = DatagramSocket(null).apply {
+                        val activeSocket = DatagramSocket(null).apply {
                             reuseAddress = true
                             broadcast = true
                             soTimeout = 450
                             bind(InetSocketAddress(localAddress, 0))
                         }
-                        broadcastScannerSocket = socket
+                        socket = activeSocket
+                        broadcastScannerSocket = activeSocket
 
                         val query = DISCOVERY_QUERY.toByteArray(StandardCharsets.UTF_8)
-                        socket.send(
+                        activeSocket.send(
                             DatagramPacket(
                                 query,
                                 query.size,
@@ -541,7 +543,7 @@ class WifiChessSession(
 
                         val responseBytes = ByteArray(256)
                         val response = DatagramPacket(responseBytes, responseBytes.size)
-                        socket.receive(response)
+                        activeSocket.receive(response)
                         parseBroadcastHost(
                             String(
                                 response.data,
