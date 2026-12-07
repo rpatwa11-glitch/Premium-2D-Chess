@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.PowerManager
 import com.woodenchess.game.chess.ChessMove
 import com.woodenchess.game.chess.PieceColor
 import com.woodenchess.game.chess.PieceType
@@ -112,6 +113,12 @@ class WifiChessSession(
         wifiManager?.createMulticastLock("WoodenChess:NSD")?.apply {
             setReferenceCounted(false)
         }
+
+    private val cpuWakeLock: PowerManager.WakeLock? =
+        (context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WoodenChess:LanGame")?.apply {
+                setReferenceCounted(false)
+            }
 
     @Volatile
     private var heartbeatJob: Job? = null
@@ -327,14 +334,14 @@ class WifiChessSession(
                             }
                             lastInboundAtNanos = System.nanoTime()
                             startHeartbeat()
-                            readMessages(reader)
+                            val disconnectReason = readMessages(reader)
 
                             if (!closed) {
                                 closePeerConnection()
                                 synchronized(stateLock) {
                                     _state.value = WifiSessionState(
                                         status = WifiStatus.HOSTING,
-                                        message = "Player disconnected. Waiting for another player..."
+                                        message = "Opponent disconnected: $disconnectReason. Waiting for another player..."
                                     )
                                 }
                                 startBroadcastResponder(serviceName)
@@ -367,14 +374,16 @@ class WifiChessSession(
         }
     }
 
-    fun startDiscovery() {
+    fun startDiscovery(
+        initialMessage: String = "Searching for Wooden Chess games on this Wi-Fi..."
+    ) {
         if (role != WifiRole.GUEST || closed) return
         val generation = ++discoveryGeneration
         acquireNetworkLocks()
 
         _state.value = WifiSessionState(
             status = WifiStatus.DISCOVERING,
-            message = "Searching for Wooden Chess games on this Wi-Fi..."
+            message = initialMessage
         )
         startBroadcastScanner()
 
@@ -384,7 +393,8 @@ class WifiChessSession(
                     if (
                         !closed &&
                         generation == discoveryGeneration &&
-                        _state.value.status == WifiStatus.DISCOVERING
+                        _state.value.status == WifiStatus.DISCOVERING &&
+                        initialMessage == "Searching for Wooden Chess games on this Wi-Fi..."
                     ) {
                         _state.value = _state.value.copy(
                             message = "Searching for nearby hosts..."
@@ -557,19 +567,21 @@ class WifiChessSession(
                 }
                 lastInboundAtNanos = System.nanoTime()
                 startHeartbeat()
-                readMessages(reader)
+                val disconnectReason = readMessages(reader)
 
                 if (!closed) {
                     closePeerConnection()
+                    val searchMessage =
+                        "Connection ended: $disconnectReason. Searching again..."
                     synchronized(stateLock) {
                         _state.value = WifiSessionState(
                             status = WifiStatus.DISCOVERING,
-                            message = "Connection ended. Searching for the host again...",
+                            message = searchMessage,
                             hosts = emptyList()
                         )
                     }
                     delay(1_500)
-                    if (!closed) startDiscovery()
+                    if (!closed) startDiscovery(initialMessage = searchMessage)
                 }
             } catch (error: Exception) {
                 closePeerConnection()
@@ -578,15 +590,16 @@ class WifiChessSession(
                         error,
                         "Could not connect to the selected host."
                     )
+                    val searchMessage = "$reason Searching again automatically..."
                     synchronized(stateLock) {
                         _state.value = WifiSessionState(
                             status = WifiStatus.DISCOVERING,
-                            message = "$reason Searching again automatically...",
+                            message = searchMessage,
                             hosts = emptyList()
                         )
                     }
                     delay(2_000)
-                    if (!closed) startDiscovery()
+                    if (!closed) startDiscovery(initialMessage = searchMessage)
                 }
             }
         }
@@ -865,6 +878,9 @@ class WifiChessSession(
 
     private fun acquireNetworkLocks() {
         runCatching {
+            if (cpuWakeLock?.isHeld != true) cpuWakeLock?.acquire()
+        }
+        runCatching {
             if (wifiLock?.isHeld != true) wifiLock?.acquire()
         }
         runCatching {
@@ -873,6 +889,9 @@ class WifiChessSession(
     }
 
     private fun releaseNetworkLocks() {
+        runCatching {
+            if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release()
+        }
         runCatching {
             if (multicastLock?.isHeld == true) multicastLock?.release()
         }
@@ -896,40 +915,68 @@ class WifiChessSession(
         }
     }
 
-    private suspend fun readMessages(reader: BufferedReader) {
+    private suspend fun readMessages(reader: BufferedReader): String {
+        var disconnectReason = "The connection closed without a reason."
+
         try {
             while (!closed) {
-                val line = reader.readLine() ?: break
+                val line = reader.readLine()
+                if (line == null) {
+                    disconnectReason = "The other phone closed the TCP connection (EOF)."
+                    break
+                }
+
                 lastInboundAtNanos = System.nanoTime()
                 when {
                     line == "PING" -> sendLine("PONG")
                     line == "PONG" -> Unit
                     line == "SYNC_REQUEST" -> _incoming.emit(WifiCommand.SyncRequest)
-                    line.startsWith("SYNC|") -> parseSync(line)?.let {
-                        _incoming.emit(it)
+                    line.startsWith("SYNC|") -> {
+                        val sync = parseSync(line)
+                        if (sync == null) {
+                            disconnectReason = "Received an invalid game-state sync message."
+                            break
+                        }
+                        _incoming.emit(sync)
                     }
                     line == "RESTART" -> _incoming.emit(WifiCommand.Restart)
                     line == "DRAW" -> _incoming.emit(WifiCommand.DrawClaim)
-                    line == "CLOSE" -> break
-                    line.startsWith("MOVE|") -> parseMove(line)?.let {
-                        _incoming.emit(WifiCommand.Move(it))
+                    line == "CLOSE" -> {
+                        disconnectReason = "The other player closed the game session."
+                        break
+                    }
+                    line.startsWith("MOVE|") -> {
+                        val move = parseMove(line)
+                        if (move == null) {
+                            disconnectReason = "Received an invalid chess move message."
+                            break
+                        }
+                        _incoming.emit(WifiCommand.Move(move))
+                    }
+                    else -> {
+                        disconnectReason = "Received an unknown network message."
+                        break
                     }
                 }
             }
-        } catch (_: Exception) {
-            // A peer disconnect is handled by the host/guest caller so the
-            // listening socket can remain open and the guest can search again.
+        } catch (error: Exception) {
+            if (!closed) {
+                disconnectReason =
+                    "${error::class.java.simpleName}: ${error.message ?: "socket read failed"}"
+            }
         } finally {
             heartbeatJob?.cancel()
             heartbeatJob = null
         }
+
+        return disconnectReason
     }
 
     private fun startHeartbeat() {
         heartbeatJob?.cancel()
         heartbeatJob = ioScope.launch {
             while (!closed) {
-                delay(5_000)
+                delay(10_000)
                 if (closed) break
 
                 val lastInbound = lastInboundAtNanos
@@ -939,14 +986,17 @@ class WifiChessSession(
                     (System.nanoTime() - lastInbound) / 1_000_000L
                 }
 
-                if (silentForMillis > 20_000L) {
-                    // Force the read loop to return so the host can accept again
-                    // and the guest can restart discovery.
+                // Allow for Android hotspot scheduling and temporary radio pauses.
+                if (silentForMillis > 60_000L) {
                     runCatching { connection?.close() }
                     break
                 }
 
-                sendLine("PING")
+                // A single heartbeat direction reduces unnecessary traffic and
+                // makes the host the connection-health authority.
+                if (role == WifiRole.HOST) {
+                    sendLine("PING")
+                }
             }
         }
     }
