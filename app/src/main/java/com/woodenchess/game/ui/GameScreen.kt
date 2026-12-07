@@ -504,6 +504,23 @@ fun GameScreen(
             fontSize = 15.sp
         )
 
+        if (
+            mode == GameMode.WIFI_MULTIPLAYER &&
+            wifiState.status != WifiStatus.CONNECTED
+        ) {
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onExit,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Sage,
+                    contentColor = Background
+                )
+            ) {
+                Text("BACK TO WI-FI LOBBY", fontWeight = FontWeight.Bold)
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
 
         Row(
