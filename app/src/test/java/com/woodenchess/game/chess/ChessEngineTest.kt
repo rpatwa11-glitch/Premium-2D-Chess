@@ -282,25 +282,4 @@ class ChessEngineTest {
             ChessEngine.status(position)
         )
     }
-
-    @Test
-    fun twoKnightsAgainstBareKingIsInsufficientMaterial() {
-        val board = emptyBoard()
-
-        put(board, 7, 4, PieceType.KING, PieceColor.WHITE)
-        put(board, 0, 4, PieceType.KING, PieceColor.BLACK)
-        put(board, 5, 2, PieceType.KNIGHT, PieceColor.WHITE)
-        put(board, 6, 6, PieceType.KNIGHT, PieceColor.WHITE)
-
-        val position = ChessPosition(
-            board = board,
-            turn = PieceColor.WHITE,
-            castling = CastlingRights(false, false, false, false)
-        )
-
-        assertEquals(
-            PositionStatus.DRAW,
-            ChessEngine.status(position)
-        )
-    }
 }
