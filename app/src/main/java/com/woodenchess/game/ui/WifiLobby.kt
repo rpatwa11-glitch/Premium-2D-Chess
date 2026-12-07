@@ -280,7 +280,7 @@ fun WifiLobby(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            "Wi-Fi play works locally. No game server or mobile data is used.",
+            "No cloud server is used; game moves travel only over the local Wi-Fi network.",
             color = LobbyMuted,
             fontSize = 11.sp
         )
