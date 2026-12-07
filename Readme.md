@@ -13,20 +13,16 @@ A Premium 2D Wooden Chess Game for Android.
 2. Player vs Player
    - Local Offline Multiplayer
 
-3. Wi-Fi Multiplayer
-   - One phone hosts a game and advertises it with Android Network Service Discovery
-   - The other phone automatically searches for nearby Wooden Chess hosts
-   - The guest automatically connects when a host is discovered; no IP address, PIN or Connect tap is required
-   - Both phones must already be on the same Wi-Fi network or phone hotspot
+3. Nearby Multiplayer
+   - Uses Google Nearby Connections for offline peer-to-peer discovery and communication
+   - One phone advertises a game; the other automatically discovers and requests connection
+   - No IP address, port, PIN, hotspot configuration or manual Connect action
+   - Bluetooth and Wi-Fi must be enabled on both phones
+   - Internet access is not required; Google Play services must be available
    - Host plays White; guest plays Black, with each player's pieces at the bottom
-   - Moves, restart and draw claims are synchronized locally
-   - Host remains available after a guest disconnects; guest automatically searches and reconnects again
-   - Failed connection attempts retry automatically
-   - Reconnection restores the host's legal move history and both clocks
-   - Host-only heartbeat replies reduce simultaneous ping traffic; a longer 60-second silence threshold tolerates hotspot pauses
-   - A temporary Wi-Fi low-latency lock and CPU wake lock are held only while the LAN session is active
-   - Disconnect messages retain the socket-level reason for diagnosis
-   - Both phones must run the same app version and should avoid VPNs and guest networks with client isolation
+   - Moves, restart, draw claims and reconnect state synchronization are transferred as small encrypted byte payloads
+   - The Nearby Connections API manages the Bluetooth / BLE / Wi-Fi transport and connection lifecycle
+   - Both phones must run the same app version
 
 ## Time Controls
 
@@ -52,6 +48,7 @@ A Premium 2D Wooden Chess Game for Android.
 
 - Kotlin
 - Jetpack Compose
+- Google Play services Nearby Connections
 - Android SDK
 - GitHub Actions
 
