@@ -89,6 +89,7 @@ class WifiChessSession(
     private val job = SupervisorJob()
     private val ioScope = CoroutineScope(job + Dispatchers.IO)
     private val sendLock = Any()
+    private val stateLock = Any()
     private val nsdManager =
         context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private val wifiManager =
@@ -216,6 +217,31 @@ class WifiChessSession(
                     message = "Host is running. Nearby search is using local Wi-Fi fallback."
                 )
             }
+        }
+    }
+
+    private fun publishDiscoveredHost(
+        host: WifiHost,
+        generation: Long? = null
+    ) {
+        synchronized(stateLock) {
+            val current = _state.value
+            if (
+                closed ||
+                role != WifiRole.GUEST ||
+                current.status != WifiStatus.DISCOVERING ||
+                (generation != null && generation != discoveryGeneration)
+            ) return
+
+            val updated = (
+                current.hosts.filterNot {
+                    it.address == host.address && it.port == host.port
+                } + host
+            )
+            _state.value = current.copy(
+                message = "Wooden Chess host found. Connecting automatically...",
+                hosts = updated
+            )
         }
     }
 
@@ -391,15 +417,7 @@ class WifiChessSession(
                                 address = address,
                                 port = info.port
                             )
-                            val updated = (_state.value.hosts.filterNot {
-                                it.serviceName == host.serviceName
-                            } + host)
-
-                            _state.value = _state.value.copy(
-                                status = WifiStatus.DISCOVERING,
-                                message = "Wooden Chess host found. Connecting automatically...",
-                                hosts = updated
-                            )
+                            publishDiscoveredHost(host, generation)
                         }
                     }
                 )
@@ -464,23 +482,29 @@ class WifiChessSession(
     }
 
     fun connectToHost(host: WifiHost) {
-        val currentState = _state.value
-        if (
-            role != WifiRole.GUEST ||
-            closed ||
-            currentState.status != WifiStatus.DISCOVERING ||
-            currentState.hosts.none {
-                it.address == host.address && it.port == host.port
+        val shouldConnect = synchronized(stateLock) {
+            val currentState = _state.value
+            if (
+                role != WifiRole.GUEST ||
+                closed ||
+                currentState.status != WifiStatus.DISCOVERING ||
+                currentState.hosts.none {
+                    it.address == host.address && it.port == host.port
+                }
+            ) {
+                false
+            } else {
+                _state.value = currentState.copy(
+                    status = WifiStatus.CONNECTING,
+                    message = "Connecting to ${host.serviceName}..."
+                )
+                true
             }
-        ) return
+        }
+        if (!shouldConnect) return
 
         stopDiscovery()
         stopBroadcastScanner()
-
-        _state.value = _state.value.copy(
-            status = WifiStatus.CONNECTING,
-            message = "Connecting to ${host.serviceName}..."
-        )
 
         ioScope.launch {
             try {
@@ -785,17 +809,7 @@ class WifiChessSession(
             address = address,
             port = port
         )
-        val updated = (
-            _state.value.hosts.filterNot {
-                it.address == host.address && it.port == host.port
-            } + host
-        )
-
-        _state.value = _state.value.copy(
-            status = WifiStatus.DISCOVERING,
-            message = "Wooden Chess host found. Connecting automatically...",
-            hosts = updated
-        )
+        publishDiscoveredHost(host)
     }
 
     private fun stopBroadcastScanner() {
