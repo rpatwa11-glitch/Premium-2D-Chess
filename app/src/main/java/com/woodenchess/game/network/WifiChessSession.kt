@@ -343,10 +343,14 @@ class WifiChessSession(val role: WifiRole) {
                 val networkInterface = interfaces.nextElement()
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
 
-                val name = networkInterface.displayName.lowercase()
+                val interfaceName = networkInterface.name.lowercase()
+                val displayName = networkInterface.displayName.lowercase()
+                val name = "$interfaceName $displayName"
                 val looksLikeWifi = name.contains("wlan") ||
                     name.contains("wifi") ||
-                    name.contains("ap0")
+                    name.contains("ap") ||
+                    name.contains("softap") ||
+                    name.contains("swlan")
 
                 val addresses = networkInterface.inetAddresses
                 while (addresses.hasMoreElements()) {
