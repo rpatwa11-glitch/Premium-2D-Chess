@@ -52,6 +52,10 @@ fun GameScreen(
     var isThinking by remember { mutableStateOf(false) }
     var aiJob by remember { mutableStateOf<Job?>(null) }
 
+    var pendingPromotion by remember {
+        mutableStateOf<List<ChessMove>>(emptyList())
+    }
+
     var clockState by remember(timeMinutes) {
         mutableStateOf(
             ClockState(
@@ -157,7 +161,7 @@ fun GameScreen(
     }
 
     fun handleSquareClick(row: Int, col: Int) {
-        if (gameOver || isThinking) return
+        if (gameOver || isThinking || pendingPromotion.isNotEmpty()) return
 
         if (
             mode == GameMode.COMPUTER_VS_PLAYER &&
@@ -166,15 +170,20 @@ fun GameScreen(
 
         val current = position.board[row * 8 + col]
 
-        val matchingMove = legalMoves.firstOrNull {
+        val matchingMoves = legalMoves.filter {
             it.toRow == row && it.toCol == col
         }
 
-        if (matchingMove != null) {
-            val next = applyMove(matchingMove)
-
-            if (next != null) {
-                startComputerMove(next)
+        if (matchingMoves.isNotEmpty()) {
+            if (matchingMoves.any { it.promotion != null }) {
+                pendingPromotion = matchingMoves.filter {
+                    it.promotion != null
+                }
+            } else {
+                val next = applyMove(matchingMoves.first())
+                if (next != null) {
+                    startComputerMove(next)
+                }
             }
         } else if (
             current != null &&
@@ -189,6 +198,7 @@ fun GameScreen(
     fun resetGame() {
         aiJob?.cancel()
         isThinking = false
+        pendingPromotion = emptyList()
 
         val fresh = ChessEngine.initialPosition()
 
@@ -208,6 +218,7 @@ fun GameScreen(
 
         aiJob?.cancel()
         isThinking = false
+        pendingPromotion = emptyList()
 
         val removeCount = if (
             mode == GameMode.COMPUTER_VS_PLAYER &&
@@ -220,10 +231,7 @@ fun GameScreen(
         position = history.last()
 
         clockHistory = clockHistory.take(newSize)
-
-        val previousClockState = clockHistory.last()
-
-        clock.restore(previousClockState)
+        clock.restore(clockHistory.last())
 
         selected = null
         status = ChessEngine.status(position)
@@ -366,6 +374,59 @@ fun GameScreen(
             "Move ${position.fullmoveNumber}",
             color = Color.LightGray,
             fontSize = 12.sp
+        )
+    }
+
+    if (pendingPromotion.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = {
+                pendingPromotion = emptyList()
+            },
+            containerColor = Panel,
+            title = {
+                Text(
+                    "PROMOTE YOUR PAWN",
+                    color = Gold,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    "Choose the piece you want your pawn to become.",
+                    color = Cream
+                )
+            },
+            confirmButton = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    pendingPromotion.forEach { move ->
+                        TextButton(
+                            onClick = {
+                                val next = applyMove(move)
+                                pendingPromotion = emptyList()
+
+                                if (next != null) {
+                                    startComputerMove(next)
+                                }
+                            }
+                        ) {
+                            Text(
+                                when (move.promotion) {
+                                    PieceType.QUEEN -> "QUEEN"
+                                    PieceType.ROOK -> "ROOK"
+                                    PieceType.BISHOP -> "BISHOP"
+                                    PieceType.KNIGHT -> "KNIGHT"
+                                    else -> "?"
+                                },
+                                color = Gold,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
         )
     }
 }
