@@ -176,6 +176,9 @@ class ChessClock(
         ticker = null
 
         onTimeout(color)
+        // Publish immediately: switchTurn() can detect timeout between ticker
+        // callbacks and stop the ticker before its next regular publish.
+        publish()
     }
 
     private fun publish() {
