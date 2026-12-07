@@ -115,6 +115,9 @@ class WifiChessSession(
     @Volatile
     private var heartbeatJob: Job? = null
 
+    @Volatile
+    private var lastInboundAtNanos: Long = 0L
+
     private val _state = MutableStateFlow(WifiSessionState())
     val state = _state.asStateFlow()
 
@@ -280,6 +283,7 @@ class WifiChessSession(
                                 status = WifiStatus.CONNECTED,
                                 message = "Opponent connected. You play White."
                             )
+                            lastInboundAtNanos = System.nanoTime()
                             startHeartbeat()
                             readMessages(reader)
 
@@ -465,6 +469,7 @@ class WifiChessSession(
                     status = WifiStatus.CONNECTED,
                     message = "Connected. You play Black."
                 )
+                lastInboundAtNanos = System.nanoTime()
                 startHeartbeat()
                 readMessages(reader)
 
@@ -807,6 +812,7 @@ class WifiChessSession(
         try {
             while (!closed) {
                 val line = reader.readLine() ?: break
+                lastInboundAtNanos = System.nanoTime()
                 when {
                     line == "PING" -> sendLine("PONG")
                     line == "PONG" -> Unit
@@ -835,8 +841,23 @@ class WifiChessSession(
         heartbeatJob?.cancel()
         heartbeatJob = ioScope.launch {
             while (!closed) {
-                delay(8_000)
+                delay(5_000)
                 if (closed) break
+
+                val lastInbound = lastInboundAtNanos
+                val silentForMillis = if (lastInbound == 0L) {
+                    Long.MAX_VALUE
+                } else {
+                    (System.nanoTime() - lastInbound) / 1_000_000L
+                }
+
+                if (silentForMillis > 20_000L) {
+                    // Force the read loop to return so the host can accept again
+                    // and the guest can restart discovery.
+                    runCatching { connection?.close() }
+                    break
+                }
+
                 sendLine("PING")
             }
         }
