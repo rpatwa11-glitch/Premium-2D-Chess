@@ -1,5 +1,10 @@
 package com.woodenchess.game.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,12 +56,60 @@ fun WifiLobby(
 ) {
     val context = LocalContext.current
     var session by remember { mutableStateOf<WifiChessSession?>(null) }
+    var pendingRole by remember { mutableStateOf<WifiRole?>(null) }
+    var permissionMessage by remember { mutableStateOf("") }
     val transferred = remember { mutableStateOf(false) }
 
     val connectionState by (
         session?.state?.collectAsState()
             ?: remember { mutableStateOf(WifiSessionState()) }
         )
+
+    fun createSession(role: WifiRole) {
+        transferred.value = false
+        val newSession = WifiChessSession(role, context)
+        session = newSession
+        if (role == WifiRole.HOST) {
+            newSession.startHosting()
+        } else {
+            newSession.startDiscovery()
+        }
+        permissionMessage = ""
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val role = pendingRole
+        pendingRole = null
+        if (
+            role != null &&
+            result.values.all { it } &&
+            nearbyPermissions().all {
+                context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            }
+        ) {
+            createSession(role)
+        } else {
+            permissionMessage =
+                "Nearby permission was not granted. Allow Bluetooth and Nearby devices so the two phones can find each other."
+        }
+    }
+
+    fun requestSession(role: WifiRole) {
+        if (session != null) return
+
+        val missing = nearbyPermissions().filter {
+            context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+
+        if (missing.isEmpty()) {
+            createSession(role)
+        } else {
+            pendingRole = role
+            permissionLauncher.launch(missing.toTypedArray())
+        }
+    }
 
     DisposableEffect(session) {
         val currentSession = session
@@ -73,17 +126,6 @@ fun WifiLobby(
         ) {
             transferred.value = true
             onConnected(activeSession)
-        }
-    }
-
-    LaunchedEffect(connectionState.status, connectionState.hosts, session) {
-        val activeSession = session
-        if (
-            activeSession?.role == WifiRole.GUEST &&
-            connectionState.status == WifiStatus.DISCOVERING &&
-            connectionState.hosts.isNotEmpty()
-        ) {
-            activeSession.connectToHost(connectionState.hosts.first())
         }
     }
 
@@ -107,7 +149,7 @@ fun WifiLobby(
         Spacer(Modifier.height(18.dp))
 
         Text(
-            "WI-FI MULTIPLAYER",
+            "NEARBY MULTIPLAYER",
             color = LobbyAccent,
             fontSize = 23.sp,
             fontWeight = FontWeight.Bold
@@ -116,9 +158,17 @@ fun WifiLobby(
         Spacer(Modifier.height(8.dp))
 
         Text(
-            "No IP address or PIN entry. Wooden Chess will find nearby game hosts automatically.",
+            "No IP address, PIN, hotspot setup or manual Connect button.",
             color = LobbyMuted,
             fontSize = 13.sp
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            "Turn ON Bluetooth and Wi-Fi on both phones. Internet is not required. Wooden Chess will discover the other phone automatically.",
+            color = LobbyAccent,
+            fontSize = 12.sp
         )
 
         Spacer(Modifier.height(6.dp))
@@ -128,14 +178,6 @@ fun WifiLobby(
             color = LobbyAccent,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        Text(
-            "First, turn on one phone's hotspot. Connect the second phone to that hotspot in Android Wi-Fi Settings. Keep both phones on that same network.",
-            color = LobbyAccent,
-            fontSize = 12.sp
         )
 
         Spacer(Modifier.height(20.dp))
@@ -151,7 +193,7 @@ fun WifiLobby(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                "Choose this on the phone whose hotspot is ON. It will advertise a nearby Wooden Chess game.",
+                "Choose this on the phone that will play White. Keep Wooden Chess open while the other phone searches.",
                 color = LobbyText,
                 fontSize = 13.sp
             )
@@ -159,12 +201,7 @@ fun WifiLobby(
             Spacer(Modifier.height(14.dp))
 
             Button(
-                onClick = {
-                    transferred.value = false
-                    val newSession = WifiChessSession(WifiRole.HOST, context)
-                    session = newSession
-                    newSession.startHosting()
-                },
+                onClick = { requestSession(WifiRole.HOST) },
                 enabled = session == null,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
@@ -182,9 +219,9 @@ fun WifiLobby(
                 Spacer(Modifier.height(12.dp))
                 Text(
                     if (connectionState.status == WifiStatus.HOSTING) {
-                        "HOST VISIBLE TO NEARBY PLAYERS"
+                        "HOST READY • DISCOVERABLE"
                     } else {
-                        "STARTING HOST..."
+                        "STARTING NEARBY HOST..."
                     },
                     color = LobbyAccent,
                     fontSize = 12.sp,
@@ -211,7 +248,7 @@ fun WifiLobby(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                "Choose this on the phone connected to the hotspot. Nearby Wooden Chess hosts will appear below.",
+                "Choose this on the phone that will play Black. The app searches and connects when the host is found.",
                 color = LobbyText,
                 fontSize = 13.sp
             )
@@ -219,12 +256,7 @@ fun WifiLobby(
             Spacer(Modifier.height(14.dp))
 
             Button(
-                onClick = {
-                    transferred.value = false
-                    val newSession = WifiChessSession(WifiRole.GUEST, context)
-                    session = newSession
-                    newSession.startDiscovery()
-                },
+                onClick = { requestSession(WifiRole.GUEST) },
                 enabled = session == null,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
@@ -242,30 +274,29 @@ fun WifiLobby(
                     color = LobbyAccent,
                     fontSize = 12.sp
                 )
-
-                if (connectionState.hosts.isEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "No host found yet. Keep the host phone on this screen and check that both phones are connected to the same hotspot or Wi-Fi.",
-                        color = LobbyMuted,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
-            connectionState.hosts.forEach { host ->
-                Spacer(Modifier.height(12.dp))
-                HostCard(host = host)
             }
 
             if (connectionState.status == WifiStatus.CONNECTING) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     connectionState.message,
                     color = LobbyAccent,
                     fontSize = 12.sp
                 )
+                connectionState.hosts.forEach { host ->
+                    Spacer(Modifier.height(8.dp))
+                    HostCard(host)
+                }
             }
+        }
+
+        if (permissionMessage.isNotBlank()) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                permissionMessage,
+                color = Color(0xFFD29B91),
+                fontSize = 12.sp
+            )
         }
 
         if (connectionState.status == WifiStatus.ERROR) {
@@ -283,18 +314,40 @@ fun WifiLobby(
                     transferred.value = false
                 }
             ) {
-                Text("TRY AGAIN / SEARCH AGAIN", color = LobbyAccent)
+                Text("TRY AGAIN", color = LobbyAccent)
             }
         }
 
         Spacer(Modifier.height(18.dp))
 
         Text(
-            "Host plays White. Connected player plays Black. Moves stay on the local Wi-Fi network.",
+            "Host plays White. Connected player plays Black. Nearby Connections handles the wireless transport.",
             color = LobbyMuted,
             fontSize = 11.sp
         )
     }
+}
+
+private fun nearbyPermissions(): List<String> {
+    val permissions = mutableListOf<String>()
+
+    if (Build.VERSION.SDK_INT <= 28) {
+        permissions += Manifest.permission.ACCESS_COARSE_LOCATION
+    } else if (Build.VERSION.SDK_INT <= 32) {
+        permissions += Manifest.permission.ACCESS_FINE_LOCATION
+    }
+
+    if (Build.VERSION.SDK_INT >= 31) {
+        permissions += Manifest.permission.BLUETOOTH_ADVERTISE
+        permissions += Manifest.permission.BLUETOOTH_CONNECT
+        permissions += Manifest.permission.BLUETOOTH_SCAN
+    }
+
+    if (Build.VERSION.SDK_INT >= 33) {
+        permissions += Manifest.permission.NEARBY_WIFI_DEVICES
+    }
+
+    return permissions.distinct()
 }
 
 @Composable
@@ -315,18 +368,9 @@ private fun HostCard(host: WifiHost) {
         Spacer(Modifier.height(3.dp))
 
         Text(
-            "Nearby host • ${host.address}",
+            "Nearby phone • connecting automatically",
             color = LobbyMuted,
             fontSize = 11.sp
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "CONNECTING AUTOMATICALLY...",
-            color = LobbyAccent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
         )
     }
 }
