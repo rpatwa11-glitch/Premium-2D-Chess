@@ -588,8 +588,20 @@ fun GameScreen(
         Text(
             text = when {
                 mode == GameMode.WIFI_MULTIPLAYER &&
+                    wifiState.status == WifiStatus.HOSTING ->
+                    "WAITING FOR OPPONENT TO RECONNECT"
+
+                mode == GameMode.WIFI_MULTIPLAYER &&
+                    wifiState.status == WifiStatus.DISCOVERING ->
+                    "SEARCHING FOR OPPONENT"
+
+                mode == GameMode.WIFI_MULTIPLAYER &&
+                    wifiState.status == WifiStatus.CONNECTING ->
+                    "RECONNECTING..."
+
+                mode == GameMode.WIFI_MULTIPLAYER &&
                     wifiState.status != WifiStatus.CONNECTED ->
-                    "WI-FI DISCONNECTED"
+                    "WI-FI CONNECTION NEEDS ATTENTION"
 
                 clockState.timedOutColor != null ->
                     "${clockState.timedOutColor} TIME OUT"
