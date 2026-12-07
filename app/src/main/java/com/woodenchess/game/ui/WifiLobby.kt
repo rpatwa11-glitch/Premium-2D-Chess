@@ -171,7 +171,7 @@ fun WifiLobby(
 
         Spacer(Modifier.height(16.dp))
 
-        LobbyPanel {
+        LobbySection {
             Text(
                 "JOIN A GAME",
                 color = LobbyAccent,
