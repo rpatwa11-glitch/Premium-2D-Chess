@@ -87,7 +87,7 @@ fun ChessBoard(
                             }
                         }
 
-                        if (selectedSquare == row to col) {
+                        if (selectedSquare == (row to col)) {
                             drawRect(
                                 color = Selected,
                                 topLeft = Offset(col * cell, row * cell),
