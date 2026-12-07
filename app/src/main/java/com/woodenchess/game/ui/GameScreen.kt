@@ -496,7 +496,7 @@ fun GameScreen(
                     "HOST FOUND • READY TO RECONNECT"
                 }
                 WifiStatus.CONNECTING -> "CONNECTING TO OPPONENT..."
-                WifiStatus.STARTING -> "STARTING WI-FI HOST..."
+                WifiStatus.STARTING -> "STARTING NEARBY HOST..."
                 WifiStatus.ERROR -> "NEARBY CONNECTION ERROR"
                 WifiStatus.IDLE -> "NEARBY SESSION NOT STARTED"
             }
@@ -529,7 +529,7 @@ fun GameScreen(
             subtitle = when (mode) {
                 GameMode.COMPUTER_VS_PLAYER -> "Difficulty: $difficulty"
                 GameMode.PLAYER_VS_PLAYER -> "Local multiplayer"
-                GameMode.WIFI_MULTIPLAYER -> "Wi-Fi opponent"
+                GameMode.WIFI_MULTIPLAYER -> "Nearby opponent"
             },
             time = formatTime(
                 if (topPlayerColor == PieceColor.WHITE) {
