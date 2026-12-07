@@ -360,7 +360,10 @@ class WifiChessSession(
 
                         override fun onServiceResolved(info: NsdServiceInfo) {
                             resolvingNames.remove(name)
-                            val address = info.host?.hostAddress ?: return
+                            val address = info.host
+                                ?.takeIf { it is Inet4Address }
+                                ?.hostAddress
+                                ?: return
                             if (closed || info.port <= 0) return
 
                             val host = WifiHost(
