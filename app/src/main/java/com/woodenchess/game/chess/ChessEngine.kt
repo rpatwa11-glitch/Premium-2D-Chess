@@ -716,13 +716,6 @@ object ChessEngine {
                 nonKings[0].type == PieceType.KNIGHT)
         ) return true
 
-        // King plus two knights cannot checkmate a lone king.
-        if (
-            nonKings.size == 2 &&
-            nonKings.all { it.type == PieceType.KNIGHT } &&
-            nonKings.all { it.color == nonKings.first().color }
-        ) return true
-
         if (nonKings.all { it.type == PieceType.BISHOP }) {
             val bishopSquares = position.board.mapIndexedNotNull {
                     boardIndex, piece ->
