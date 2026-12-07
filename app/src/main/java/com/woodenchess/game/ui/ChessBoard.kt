@@ -39,7 +39,8 @@ fun ChessBoard(
     legalMoves: List<ChessMove>,
     onSquareClick: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
-    lastMove: ChessMove? = null
+    lastMove: ChessMove? = null,
+    orientation: PieceColor = PieceColor.WHITE
 ) {
     val legalTargets = legalMoves.map {
         it.toRow to it.toCol
@@ -70,6 +71,8 @@ fun ChessBoard(
 
                 for (row in 0 until 8) {
                     for (col in 0 until 8) {
+                        val boardRow = if (orientation == PieceColor.WHITE) row else 7 - row
+                        val boardCol = if (orientation == PieceColor.WHITE) col else 7 - col
                         val light = (row + col) % 2 == 0
 
                         drawRect(
@@ -90,7 +93,7 @@ fun ChessBoard(
                             }
                         }
 
-                        if (selectedSquare == (row to col)) {
+                        if (selectedSquare == (boardRow to boardCol)) {
                             drawRect(
                                 color = Selected,
                                 topLeft = Offset(col * cell, row * cell),
@@ -98,7 +101,9 @@ fun ChessBoard(
                             )
                         }
 
-                        if (lastMove?.let { it.toRow == row && it.toCol == col } == true) {
+                        if (lastMove?.let {
+                                it.toRow == boardRow && it.toCol == boardCol
+                            } == true) {
                             drawRect(
                                 color = LastMoveGreen,
                                 topLeft = Offset(col * cell, row * cell),
@@ -106,7 +111,7 @@ fun ChessBoard(
                             )
                         }
 
-                        if ((row to col) in legalTargets) {
+                        if ((boardRow to boardCol) in legalTargets) {
                             drawCircle(
                                 color = LegalDot,
                                 radius = cell * 0.13f,
@@ -124,14 +129,16 @@ fun ChessBoard(
                 for (row in 0 until 8) {
                     Row(modifier = Modifier.weight(1f)) {
                         for (col in 0 until 8) {
-                            val piece = board[row * 8 + col]
+                            val boardRow = if (orientation == PieceColor.WHITE) row else 7 - row
+                            val boardCol = if (orientation == PieceColor.WHITE) col else 7 - col
+                            val piece = board[boardRow * 8 + boardCol]
 
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .clickable {
-                                        onSquareClick(row, col)
+                                        onSquareClick(boardRow, boardCol)
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
