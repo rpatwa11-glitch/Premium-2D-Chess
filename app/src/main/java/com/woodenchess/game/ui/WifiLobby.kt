@@ -29,6 +29,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,6 +51,7 @@ fun WifiLobby(
     onConnected: (WifiChessSession) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var session by remember { mutableStateOf<WifiChessSession?>(null) }
     var hostIp by remember { mutableStateOf("") }
     var roomPin by remember { mutableStateOf("") }
@@ -134,7 +136,7 @@ fun WifiLobby(
 
             Button(
                 onClick = {
-                    val newSession = WifiChessSession(WifiRole.HOST)
+                    val newSession = WifiChessSession(WifiRole.HOST, context)
                     session = newSession
                     newSession.startHosting()
                 },
@@ -234,7 +236,7 @@ fun WifiLobby(
 
             Button(
                 onClick = {
-                    val newSession = WifiChessSession(WifiRole.GUEST)
+                    val newSession = WifiChessSession(WifiRole.GUEST, context)
                     session = newSession
                     newSession.connectToHost(hostIp, roomPin)
                 },
