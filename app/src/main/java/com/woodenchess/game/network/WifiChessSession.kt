@@ -571,16 +571,28 @@ class WifiChessSession(
 
     private fun findBroadcastTargets(): List<Pair<InetAddress, InetAddress>> {
         return try {
-            val targets = mutableListOf<Pair<InetAddress, InetAddress>>()
+            val wifiTargets = mutableListOf<Pair<InetAddress, InetAddress>>()
+            val otherTargets = mutableListOf<Pair<InetAddress, InetAddress>>()
+            val limitedBroadcast = InetAddress.getByName("255.255.255.255")
             val interfaces = NetworkInterface.getNetworkInterfaces()
 
             while (interfaces.hasMoreElements()) {
                 val networkInterface = interfaces.nextElement()
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
 
+                val interfaceName = (
+                    networkInterface.name + " " + networkInterface.displayName
+                ).lowercase()
+                val isWifiInterface =
+                    interfaceName.contains("wlan") ||
+                    interfaceName.contains("wifi") ||
+                    interfaceName.contains("ap") ||
+                    interfaceName.contains("swlan") ||
+                    interfaceName.contains("softap")
+
                 for (interfaceAddress in networkInterface.interfaceAddresses) {
                     val local = interfaceAddress.address
-                    val broadcast = interfaceAddress.broadcast
+                    val broadcast = interfaceAddress.broadcast ?: limitedBroadcast
 
                     if (
                         local is Inet4Address &&
@@ -589,12 +601,19 @@ class WifiChessSession(
                         !local.isLinkLocalAddress &&
                         local.isSiteLocalAddress
                     ) {
-                        targets.add(local to broadcast)
+                        val target = local to broadcast
+                        if (isWifiInterface) {
+                            wifiTargets.add(target)
+                        } else {
+                            otherTargets.add(target)
+                        }
                     }
                 }
             }
 
-            targets.distinctBy { "${it.first.hostAddress}|${it.second.hostAddress}" }
+            (wifiTargets + otherTargets).distinctBy {
+                "${it.first.hostAddress}|${it.second.hostAddress}"
+            }
         } catch (_: Exception) {
             emptyList()
         }
