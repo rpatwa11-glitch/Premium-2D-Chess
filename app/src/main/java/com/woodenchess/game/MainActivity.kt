@@ -76,9 +76,14 @@ fun WoodenChessApp() {
                 timeMinutes = selectedTime,
                 wifiSession = wifiSession,
                 onExit = {
-                    wifiSession?.close()
-                    wifiSession = null
-                    showGame = false
+                    if (wifiSession != null) {
+                        wifiSession?.close()
+                        wifiSession = null
+                        showGame = false
+                        showWifiLobby = true
+                    } else {
+                        showGame = false
+                    }
                 }
             )
         }
