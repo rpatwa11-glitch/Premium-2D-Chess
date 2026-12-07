@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import com.woodenchess.game.chess.ChessMove
+import com.woodenchess.game.chess.PieceColor
 import com.woodenchess.game.chess.PieceType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +64,13 @@ data class WifiSessionState(
 
 sealed interface WifiCommand {
     data class Move(val move: ChessMove) : WifiCommand
+    data class Sync(
+        val moves: List<ChessMove>,
+        val whiteMillis: Long,
+        val blackMillis: Long,
+        val activeColor: PieceColor
+    ) : WifiCommand
+    data object SyncRequest : WifiCommand
     data object Restart : WifiCommand
     data object DrawClaim : WifiCommand
 }
@@ -482,6 +490,30 @@ class WifiChessSession(
         sendLine("DRAW")
     }
 
+    fun sendSyncRequest() {
+        sendLine("SYNC_REQUEST")
+    }
+
+    fun sendSync(
+        moves: List<ChessMove>,
+        whiteMillis: Long,
+        blackMillis: Long,
+        activeColor: PieceColor
+    ) {
+        val encodedMoves = moves.joinToString(";") { move ->
+            listOf(
+                move.fromRow,
+                move.fromCol,
+                move.toRow,
+                move.toCol,
+                move.promotion?.name ?: "-"
+            ).joinToString(",")
+        }
+        sendLine(
+            "SYNC|$whiteMillis|$blackMillis|${activeColor.name}|$encodedMoves"
+        )
+    }
+
     fun close() {
         if (closed) return
         sendLine("CLOSE")
@@ -756,6 +788,10 @@ class WifiChessSession(
                 when {
                     line == "PING" -> sendLine("PONG")
                     line == "PONG" -> Unit
+                    line == "SYNC_REQUEST" -> _incoming.emit(WifiCommand.SyncRequest)
+                    line.startsWith("SYNC|") -> parseSync(line)?.let {
+                        _incoming.emit(it)
+                    }
                     line == "RESTART" -> _incoming.emit(WifiCommand.Restart)
                     line == "DRAW" -> _incoming.emit(WifiCommand.DrawClaim)
                     line == "CLOSE" -> break
@@ -820,6 +856,52 @@ class WifiChessSession(
             detail.isNotBlank() -> detail
             else -> fallback
         }
+    }
+
+    private fun parseSync(line: String): WifiCommand.Sync? {
+        val fields = line.split('|', limit = 5)
+        if (fields.size != 5) return null
+
+        val whiteMillis = fields[1].toLongOrNull()?.coerceAtLeast(0L) ?: return null
+        val blackMillis = fields[2].toLongOrNull()?.coerceAtLeast(0L) ?: return null
+        val activeColor = runCatching {
+            PieceColor.valueOf(fields[3])
+        }.getOrNull() ?: return null
+
+        val moves = mutableListOf<ChessMove>()
+        if (fields[4].isNotBlank()) {
+            for (encodedMove in fields[4].split(';')) {
+                val values = encodedMove.split(',')
+                if (values.size != 5) return null
+
+                val fromRow = values[0].toIntOrNull() ?: return null
+                val fromCol = values[1].toIntOrNull() ?: return null
+                val toRow = values[2].toIntOrNull() ?: return null
+                val toCol = values[3].toIntOrNull() ?: return null
+                if (
+                    fromRow !in 0..7 || fromCol !in 0..7 ||
+                    toRow !in 0..7 || toCol !in 0..7
+                ) return null
+
+                val promotion = if (values[4] == "-") {
+                    null
+                } else {
+                    runCatching { PieceType.valueOf(values[4]) }.getOrNull()
+                        ?: return null
+                }
+
+                moves.add(
+                    ChessMove(fromRow, fromCol, toRow, toCol, promotion)
+                )
+            }
+        }
+
+        return WifiCommand.Sync(
+            moves = moves,
+            whiteMillis = whiteMillis,
+            blackMillis = blackMillis,
+            activeColor = activeColor
+        )
     }
 
     private fun parseMove(line: String): ChessMove? {
