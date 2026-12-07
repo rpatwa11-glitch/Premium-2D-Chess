@@ -429,17 +429,6 @@ fun GameScreen(
         }
     }
 
-    LaunchedEffect(wifiSession, wifiState.status, wifiState.hosts) {
-        if (
-            mode == GameMode.WIFI_MULTIPLAYER &&
-            localColor == PieceColor.BLACK &&
-            wifiState.status == WifiStatus.DISCOVERING &&
-            wifiState.hosts.isNotEmpty()
-        ) {
-            wifiSession?.connectToHost(wifiState.hosts.first())
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -499,7 +488,7 @@ fun GameScreen(
 
         if (mode == GameMode.WIFI_MULTIPLAYER) {
             val connectionLabel = when (wifiState.status) {
-                WifiStatus.CONNECTED -> "WI-FI CONNECTED • LOCAL NETWORK"
+                WifiStatus.CONNECTED -> "NEARBY CONNECTED • ENCRYPTED"
                 WifiStatus.HOSTING -> "HOST READY • WAITING FOR OPPONENT"
                 WifiStatus.DISCOVERING -> if (wifiState.hosts.isEmpty()) {
                     "SEARCHING FOR NEARBY HOST..."
@@ -508,8 +497,8 @@ fun GameScreen(
                 }
                 WifiStatus.CONNECTING -> "CONNECTING TO OPPONENT..."
                 WifiStatus.STARTING -> "STARTING WI-FI HOST..."
-                WifiStatus.ERROR -> "WI-FI ERROR • CHECK CONNECTION"
-                WifiStatus.IDLE -> "WI-FI NOT STARTED"
+                WifiStatus.ERROR -> "NEARBY CONNECTION ERROR"
+                WifiStatus.IDLE -> "NEARBY SESSION NOT STARTED"
             }
             Text(
                 connectionLabel,
@@ -581,7 +570,7 @@ fun GameScreen(
             subtitle = when (mode) {
                 GameMode.COMPUTER_VS_PLAYER -> "Your side"
                 GameMode.PLAYER_VS_PLAYER -> "Local multiplayer"
-                GameMode.WIFI_MULTIPLAYER -> "Your side • Wi-Fi"
+                GameMode.WIFI_MULTIPLAYER -> "Your side • Nearby"
             },
             time = formatTime(
                 if (bottomPlayerColor == PieceColor.WHITE) {
@@ -612,7 +601,7 @@ fun GameScreen(
 
                 mode == GameMode.WIFI_MULTIPLAYER &&
                     wifiState.status != WifiStatus.CONNECTED ->
-                    "WI-FI CONNECTION NEEDS ATTENTION"
+                    "NEARBY CONNECTION NEEDS ATTENTION"
 
                 clockState.timedOutColor != null ->
                     "${clockState.timedOutColor} TIME OUT"
@@ -693,7 +682,7 @@ fun GameScreen(
                     contentColor = Background
                 )
             ) {
-                Text("BACK TO WI-FI LOBBY", fontWeight = FontWeight.Bold)
+                Text("BACK TO NEARBY LOBBY", fontWeight = FontWeight.Bold)
             }
         }
 
