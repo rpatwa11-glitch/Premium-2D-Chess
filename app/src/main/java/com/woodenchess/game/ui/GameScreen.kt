@@ -73,6 +73,9 @@ fun GameScreen(
     var isThinking by remember { mutableStateOf(false) }
     var aiJob by remember { mutableStateOf<Job?>(null) }
     var pendingPromotion by remember { mutableStateOf<List<ChessMove>>(emptyList()) }
+    var hasReceivedSync by remember {
+        mutableStateOf(mode != GameMode.WIFI_MULTIPLAYER || localColor == PieceColor.WHITE)
+    }
 
     var clockState by remember(timeMinutes) {
         mutableStateOf(
@@ -108,7 +111,11 @@ fun GameScreen(
     }
 
     DisposableEffect(clock) {
-        clock.start(PieceColor.WHITE)
+        if (mode == GameMode.WIFI_MULTIPLAYER) {
+            clock.pause()
+        } else {
+            clock.start(PieceColor.WHITE)
+        }
         onDispose {
             aiJob?.cancel()
             clock.dispose()
@@ -127,7 +134,8 @@ fun GameScreen(
         GameMode.PLAYER_VS_PLAYER -> true
         GameMode.WIFI_MULTIPLAYER ->
             position.turn == localColor &&
-                wifiState.status == WifiStatus.CONNECTED
+                wifiState.status == WifiStatus.CONNECTED &&
+                (localColor == PieceColor.WHITE || hasReceivedSync)
     }
 
     val claimDrawAvailable =
@@ -226,6 +234,50 @@ fun GameScreen(
         status = ChessEngine.status(position)
     }
 
+    fun applyAuthoritativeSync(sync: WifiCommand.Sync) {
+        var replayPosition = ChessEngine.initialPosition()
+        val rebuiltHistory = mutableListOf(replayPosition)
+        val acceptedMoves = mutableListOf<ChessMove>()
+
+        for (incomingMove in sync.moves) {
+            val legalMove = ChessEngine.legalMovesFrom(
+                replayPosition,
+                incomingMove.fromRow,
+                incomingMove.fromCol
+            ).firstOrNull { candidate ->
+                candidate.toRow == incomingMove.toRow &&
+                    candidate.toCol == incomingMove.toCol &&
+                    candidate.promotion == incomingMove.promotion
+            } ?: break
+
+            replayPosition = ChessEngine.makeMove(replayPosition, legalMove) ?: break
+            rebuiltHistory.add(replayPosition)
+            acceptedMoves.add(legalMove)
+        }
+
+        position = replayPosition
+        history = rebuiltHistory
+        lastMoveHistory = listOf(null) + acceptedMoves
+        lastMove = acceptedMoves.lastOrNull()
+        selected = null
+        pendingPromotion = emptyList()
+        status = ChessEngine.status(replayPosition)
+        hasReceivedSync = true
+
+        clock.restore(
+            ClockState(
+                whiteMillis = sync.whiteMillis,
+                blackMillis = sync.blackMillis,
+                activeColor = sync.activeColor,
+                isRunning = status != PositionStatus.CHECKMATE &&
+                    status != PositionStatus.STALEMATE &&
+                    status != PositionStatus.DRAW,
+                timedOutColor = null
+            )
+        )
+        clockHistory = listOf(clock.currentState())
+    }
+
     fun claimDraw() {
         if (!claimDrawAvailable) return
 
@@ -311,6 +363,30 @@ fun GameScreen(
                     }
                 }
 
+                WifiCommand.SyncRequest -> {
+                    if (
+                        mode == GameMode.WIFI_MULTIPLAYER &&
+                        localColor == PieceColor.WHITE
+                    ) {
+                        val currentClock = clock.currentState()
+                        wifiSession.sendSync(
+                            moves = lastMoveHistory.filterNotNull(),
+                            whiteMillis = currentClock.whiteMillis,
+                            blackMillis = currentClock.blackMillis,
+                            activeColor = currentClock.activeColor ?: position.turn
+                        )
+                    }
+                }
+
+                is WifiCommand.Sync -> {
+                    if (
+                        mode == GameMode.WIFI_MULTIPLAYER &&
+                        localColor == PieceColor.BLACK
+                    ) {
+                        applyAuthoritativeSync(command)
+                    }
+                }
+
                 WifiCommand.Restart -> {
                     if (mode == GameMode.WIFI_MULTIPLAYER) {
                         resetGame(notifyPeer = false)
@@ -329,6 +405,27 @@ fun GameScreen(
                     }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(wifiSession, wifiState.status) {
+        if (mode != GameMode.WIFI_MULTIPLAYER) return@LaunchedEffect
+
+        if (wifiState.status != WifiStatus.CONNECTED) {
+            clock.pause()
+            if (localColor == PieceColor.BLACK) {
+                hasReceivedSync = false
+            }
+        } else if (localColor == PieceColor.WHITE) {
+            val current = clock.currentState()
+            if (current.activeColor == null) {
+                clock.start(position.turn)
+            } else {
+                clock.resume()
+            }
+        } else {
+            clock.pause()
+            wifiSession?.sendSyncRequest()
         }
     }
 
