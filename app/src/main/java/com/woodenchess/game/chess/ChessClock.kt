@@ -18,7 +18,7 @@ data class ClockState(
 )
 
 class ChessClock(
-    initialMinutes: Int,
+    private val initialMinutes: Int,
     private val scope: CoroutineScope,
     private val onTick: (ClockState) -> Unit,
     private val onTimeout: (PieceColor) -> Unit
