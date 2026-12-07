@@ -90,6 +90,10 @@ class WifiChessSession(val role: WifiRole) {
             try {
                 val server = ServerSocket(PORT)
                 serverSocket = server
+                if (closed) {
+                    server.close()
+                    return@launch
+                }
                 val ip = findLocalIpv4()
                     ?: throw IOException("No Wi-Fi IP found. Connect this phone to Wi-Fi or enable its hotspot.")
                 val pin = "%06d".format(random.nextInt(1_000_000))
@@ -102,6 +106,7 @@ class WifiChessSession(val role: WifiRole) {
                 )
 
                 val peer = server.accept()
+                connection = peer
                 peer.tcpNoDelay = true
 
                 val reader = BufferedReader(
@@ -165,6 +170,7 @@ class WifiChessSession(val role: WifiRole) {
         ioScope.launch {
             try {
                 val peer = Socket()
+                connection = peer
                 peer.tcpNoDelay = true
                 peer.connect(InetSocketAddress(address, PORT), 8_000)
 
