@@ -299,10 +299,17 @@ class WifiChessSession(val role: WifiRole) {
 
     private fun findLocalIpv4(): String? {
         return try {
+            val candidates = mutableListOf<Pair<Boolean, String>>()
             val interfaces = NetworkInterface.getNetworkInterfaces()
+
             while (interfaces.hasMoreElements()) {
                 val networkInterface = interfaces.nextElement()
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
+
+                val name = networkInterface.displayName.lowercase()
+                val looksLikeWifi = name.contains("wlan") ||
+                    name.contains("wifi") ||
+                    name.contains("ap0")
 
                 val addresses = networkInterface.inetAddresses
                 while (addresses.hasMoreElements()) {
@@ -313,11 +320,13 @@ class WifiChessSession(val role: WifiRole) {
                         !address.isLinkLocalAddress &&
                         address.isSiteLocalAddress
                     ) {
-                        return address.hostAddress
+                        candidates.add(looksLikeWifi to address.hostAddress)
                     }
                 }
             }
-            null
+
+            candidates.firstOrNull { it.first }?.second
+                ?: candidates.firstOrNull()?.second
         } catch (_: Exception) {
             null
         }
