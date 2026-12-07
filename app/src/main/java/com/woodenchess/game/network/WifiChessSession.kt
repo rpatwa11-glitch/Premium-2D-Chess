@@ -4,6 +4,8 @@ import com.woodenchess.game.chess.ChessMove
 import com.woodenchess.game.chess.PieceType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -60,6 +62,9 @@ class WifiChessSession(val role: WifiRole) {
     private val random = SecureRandom()
     private val sendLock = Any()
 
+    @Volatile
+    private var heartbeatJob: Job? = null
+
     private val _state = MutableStateFlow(WifiSessionState())
     val state = _state.asStateFlow()
 
@@ -108,6 +113,7 @@ class WifiChessSession(val role: WifiRole) {
                 val peer = server.accept()
                 connection = peer
                 peer.tcpNoDelay = true
+                peer.keepAlive = true
 
                 val reader = BufferedReader(
                     InputStreamReader(peer.getInputStream(), StandardCharsets.UTF_8)
@@ -135,6 +141,7 @@ class WifiChessSession(val role: WifiRole) {
                     status = WifiStatus.CONNECTED,
                     message = "Opponent connected. You play White."
                 )
+                startHeartbeat()
 
                 readMessages(reader)
             } catch (error: Exception) {
@@ -172,6 +179,7 @@ class WifiChessSession(val role: WifiRole) {
                 val peer = Socket()
                 connection = peer
                 peer.tcpNoDelay = true
+                peer.keepAlive = true
                 peer.connect(InetSocketAddress(address, PORT), 8_000)
 
                 val reader = BufferedReader(
@@ -197,6 +205,7 @@ class WifiChessSession(val role: WifiRole) {
                     status = WifiStatus.CONNECTED,
                     message = "Connected. You play Black."
                 )
+                startHeartbeat()
 
                 readMessages(reader)
             } catch (error: Exception) {
@@ -227,6 +236,8 @@ class WifiChessSession(val role: WifiRole) {
         if (closed) return
         sendLine("CLOSE")
         closed = true
+        heartbeatJob?.cancel()
+        heartbeatJob = null
 
         try {
             connection?.close()
@@ -266,6 +277,8 @@ class WifiChessSession(val role: WifiRole) {
         while (!closed) {
             val line = reader.readLine() ?: break
             when {
+                line == "PING" -> sendLine("PONG")
+                line == "PONG" -> Unit
                 line == "RESTART" -> _incoming.emit(WifiCommand.Restart)
                 line == "DRAW" -> _incoming.emit(WifiCommand.DrawClaim)
                 line == "CLOSE" -> break
@@ -275,11 +288,25 @@ class WifiChessSession(val role: WifiRole) {
             }
         }
 
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+
         if (!closed) {
             _state.value = _state.value.copy(
                 status = WifiStatus.ERROR,
                 message = "The other player disconnected."
             )
+        }
+    }
+
+    private fun startHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = ioScope.launch {
+            while (!closed) {
+                delay(8_000)
+                if (closed) break
+                sendLine("PING")
+            }
         }
     }
 
