@@ -16,11 +16,12 @@ A Premium 2D Wooden Chess Game for Android.
 3. Wi-Fi Multiplayer
    - One phone hosts a game and advertises it with Android Network Service Discovery
    - The other phone automatically searches for nearby Wooden Chess hosts
-   - The guest taps Connect on a discovered host; no IP address or PIN is required
+   - The guest automatically connects when a host is discovered; no IP address, PIN or Connect tap is required
    - Both phones must already be on the same Wi-Fi network or phone hotspot
    - Host plays White; guest plays Black, with each player's pieces at the bottom
    - Moves, restart and draw claims are synchronized locally
-   - Host remains available after a guest disconnects; guest automatically searches again
+   - Host remains available after a guest disconnects; guest automatically searches and reconnects again
+   - Failed connection attempts retry automatically
    - Reconnection restores the host's legal move history and both clocks
    - TCP keep-alive, periodic heartbeat and a temporary Wi-Fi low-latency lock help maintain the live session
    - Both phones must run the same app version and should avoid VPNs and guest networks with client isolation
