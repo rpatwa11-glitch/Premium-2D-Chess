@@ -76,6 +76,17 @@ fun WifiLobby(
         }
     }
 
+    LaunchedEffect(connectionState.status, connectionState.hosts, session) {
+        val activeSession = session
+        if (
+            activeSession?.role == WifiRole.GUEST &&
+            connectionState.status == WifiStatus.DISCOVERING &&
+            connectionState.hosts.isNotEmpty()
+        ) {
+            activeSession.connectToHost(connectionState.hosts.first())
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
