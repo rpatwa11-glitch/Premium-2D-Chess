@@ -13,6 +13,13 @@ A Premium 2D Wooden Chess Game for Android.
 2. Player vs Player
    - Local Offline Multiplayer
 
+3. Wi-Fi Multiplayer
+   - Two Android phones on the same Wi-Fi network or hotspot
+   - One phone hosts a room and shares its local IP address and 6-digit PIN
+   - The other phone joins using that IP address and PIN
+   - Host plays White; guest plays Black
+   - Moves, restart and draw claims are synchronized locally
+
 ## Time Controls
 
 - 5 Minutes
@@ -30,6 +37,8 @@ A Premium 2D Wooden Chess Game for Android.
 - Checkmate and Draw detection
 - Pawn promotion
 - Castling and En Passant
+- Soft sage / charcoal colour palette
+- Green highlight on the destination square of the latest move
 
 ## Technology
 
