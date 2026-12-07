@@ -103,6 +103,16 @@ fun GameScreen(
         status == PositionStatus.DRAW ||
         clockState.timedOutColor != null
 
+    val claimDrawAvailable =
+        !gameOver &&
+        !isThinking &&
+        pendingPromotion.isEmpty() &&
+        !(
+            mode == GameMode.COMPUTER_VS_PLAYER &&
+                position.turn == PieceColor.BLACK
+            ) &&
+        ChessEngine.canClaimDraw(position)
+
     val legalMoves = remember(position, selected) {
         selected?.let {
             ChessEngine.legalMovesFrom(
@@ -134,6 +144,17 @@ fun GameScreen(
         clockHistory = clockHistory + clock.currentState()
 
         return next
+    }
+
+    fun claimDraw() {
+        if (!claimDrawAvailable) return
+
+        status = PositionStatus.DRAW
+        selected = null
+        pendingPromotion = emptyList()
+        aiJob?.cancel()
+        isThinking = false
+        clock.pause()
     }
 
     fun startComputerMove(afterHumanMove: ChessPosition) {
@@ -367,6 +388,34 @@ fun GameScreen(
                 Text("NEW GAME")
             }
         }
+
+        Spacer(Modifier.height(8.dp))
+
+        Button(
+            onClick = { claimDraw() },
+            enabled = claimDrawAvailable,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Gold,
+                contentColor = Background,
+                disabledContainerColor = Panel,
+                disabledContentColor = Color.Gray
+            )
+        ) {
+            Text(
+                "CLAIM DRAW",
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            "Claim available after 50 moves without pawn move/capture " +
+                "or threefold repetition.",
+            color = Color.LightGray,
+            fontSize = 10.sp
+        )
 
         Spacer(Modifier.height(8.dp))
 
