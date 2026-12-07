@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.woodenchess.game.BuildConfig
 import com.woodenchess.game.network.WifiChessSession
 import com.woodenchess.game.network.WifiHost
 import com.woodenchess.game.network.WifiRole
@@ -107,6 +108,15 @@ fun WifiLobby(
             "No IP address or PIN entry. Wooden Chess will find nearby game hosts automatically.",
             color = LobbyMuted,
             fontSize = 13.sp
+        )
+
+        Spacer(Modifier.height(6.dp))
+
+        Text(
+            "Both phones must have the same app version: ${BuildConfig.VERSION_NAME}.",
+            color = LobbyAccent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
         )
 
         Spacer(Modifier.height(10.dp))
