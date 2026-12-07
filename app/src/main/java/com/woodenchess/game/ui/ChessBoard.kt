@@ -24,11 +24,13 @@ import com.woodenchess.game.chess.ChessPiece
 import com.woodenchess.game.chess.PieceColor
 import com.woodenchess.game.chess.PieceType
 
-private val WoodDark = Color(0xFF432719)
-private val WoodLight = Color(0xFFAE7B4B)
-private val Ivory = Color(0xFFFFEFD0)
-private val Selected = Color(0x8873B76B)
-private val LegalDot = Color(0x99513C27)
+private val BoardDark = Color(0xFF3D4A41)
+private val BoardLight = Color(0xFF728174)
+private val Ivory = Color(0xFFECEDE3)
+private val DarkPiece = Color(0xFF202A24)
+private val Selected = Color(0x886E9271)
+private val LegalDot = Color(0x99505E54)
+private val LastMoveGreen = Color(0xAA65966A)
 
 @Composable
 fun ChessBoard(
@@ -36,7 +38,8 @@ fun ChessBoard(
     selectedSquare: Pair<Int, Int>?,
     legalMoves: List<ChessMove>,
     onSquareClick: (Int, Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lastMove: ChessMove? = null
 ) {
     val legalTargets = legalMoves.map {
         it.toRow to it.toCol
@@ -70,7 +73,7 @@ fun ChessBoard(
                         val light = (row + col) % 2 == 0
 
                         drawRect(
-                            color = if (light) WoodLight else WoodDark,
+                            color = if (light) BoardLight else BoardDark,
                             topLeft = Offset(col * cell, row * cell),
                             size = Size(cell, cell)
                         )
@@ -90,6 +93,14 @@ fun ChessBoard(
                         if (selectedSquare == (row to col)) {
                             drawRect(
                                 color = Selected,
+                                topLeft = Offset(col * cell, row * cell),
+                                size = Size(cell, cell)
+                            )
+                        }
+
+                        if (lastMove?.toRow == row && lastMove.toCol == col) {
+                            drawRect(
+                                color = LastMoveGreen,
                                 topLeft = Offset(col * cell, row * cell),
                                 size = Size(cell, cell)
                             )
@@ -154,7 +165,7 @@ private fun ChessPieceView(piece: ChessPiece) {
         color = if (piece.color == PieceColor.WHITE) {
             Ivory
         } else {
-            Color(0xFF1D120C)
+            DarkPiece
         },
         modifier = Modifier.fillMaxSize(),
         textAlign = TextAlign.Center,
