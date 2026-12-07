@@ -369,7 +369,7 @@ fun GameScreen(
                         localColor == PieceColor.WHITE
                     ) {
                         val currentClock = clock.currentState()
-                        wifiSession.sendSync(
+                        wifiSession?.sendSync(
                             moves = lastMoveHistory.filterNotNull(),
                             whiteMillis = currentClock.whiteMillis,
                             blackMillis = currentClock.blackMillis,
