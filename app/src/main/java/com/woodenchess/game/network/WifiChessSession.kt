@@ -374,7 +374,7 @@ class WifiChessSession(
 
                             _state.value = _state.value.copy(
                                 status = WifiStatus.DISCOVERING,
-                                message = "Wooden Chess host found. Tap Connect to play.",
+                                message = "Wooden Chess host found. Connecting automatically...",
                                 hosts = updated
                             )
                         }
@@ -743,7 +743,7 @@ class WifiChessSession(
 
         _state.value = _state.value.copy(
             status = WifiStatus.DISCOVERING,
-            message = "Wooden Chess host found. Tap Connect to play.",
+            message = "Wooden Chess host found. Connecting automatically...",
             hosts = updated
         )
     }
