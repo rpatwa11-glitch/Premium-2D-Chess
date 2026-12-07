@@ -145,6 +145,17 @@ class WifiChessSession(val role: WifiRole) {
 
                 readMessages(reader)
             } catch (error: Exception) {
+                heartbeatJob?.cancel()
+                heartbeatJob = null
+                try {
+                    connection?.close()
+                } catch (_: Exception) {
+                }
+                try {
+                    serverSocket?.close()
+                } catch (_: Exception) {
+                }
+                output = null
                 if (!closed) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.ERROR,
@@ -209,6 +220,13 @@ class WifiChessSession(val role: WifiRole) {
 
                 readMessages(reader)
             } catch (error: Exception) {
+                heartbeatJob?.cancel()
+                heartbeatJob = null
+                try {
+                    connection?.close()
+                } catch (_: Exception) {
+                }
+                output = null
                 if (!closed) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.ERROR,
