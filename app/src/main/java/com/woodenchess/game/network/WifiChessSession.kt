@@ -1,6 +1,9 @@
 package com.woodenchess.game.network
 
 import com.woodenchess.game.chess.ChessMove
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
 import com.woodenchess.game.chess.PieceType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +55,10 @@ sealed interface WifiCommand {
     data object DrawClaim : WifiCommand
 }
 
-class WifiChessSession(val role: WifiRole) {
+class WifiChessSession(
+    val role: WifiRole,
+    context: Context
+) {
     companion object {
         const val PORT = 43127
     }
@@ -61,6 +67,19 @@ class WifiChessSession(val role: WifiRole) {
     private val ioScope = CoroutineScope(job + Dispatchers.IO)
     private val random = SecureRandom()
     private val sendLock = Any()
+    private val wifiLock: WifiManager.WifiLock? =
+        (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+            ?.let { manager ->
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                manager.createWifiLock(mode, "WoodenChess:WiFiGame").apply {
+                    setReferenceCounted(false)
+                }
+            }
 
     @Volatile
     private var heartbeatJob: Job? = null
@@ -85,6 +104,7 @@ class WifiChessSession(val role: WifiRole) {
 
     fun startHosting() {
         if (role != WifiRole.HOST || closed) return
+        acquireWifiLock()
 
         _state.value = WifiSessionState(
             status = WifiStatus.CONNECTING,
@@ -147,6 +167,7 @@ class WifiChessSession(val role: WifiRole) {
             } catch (error: Exception) {
                 heartbeatJob?.cancel()
                 heartbeatJob = null
+                releaseWifiLock()
                 try {
                     connection?.close()
                 } catch (_: Exception) {
@@ -184,6 +205,7 @@ class WifiChessSession(val role: WifiRole) {
             status = WifiStatus.CONNECTING,
             message = "Connecting to host..."
         )
+        acquireWifiLock()
 
         ioScope.launch {
             try {
@@ -222,6 +244,7 @@ class WifiChessSession(val role: WifiRole) {
             } catch (error: Exception) {
                 heartbeatJob?.cancel()
                 heartbeatJob = null
+                releaseWifiLock()
                 try {
                     connection?.close()
                 } catch (_: Exception) {
@@ -256,6 +279,7 @@ class WifiChessSession(val role: WifiRole) {
         closed = true
         heartbeatJob?.cancel()
         heartbeatJob = null
+        releaseWifiLock()
 
         try {
             connection?.close()
@@ -308,6 +332,7 @@ class WifiChessSession(val role: WifiRole) {
 
         heartbeatJob?.cancel()
         heartbeatJob = null
+        releaseWifiLock()
 
         if (!closed) {
             _state.value = _state.value.copy(
@@ -325,6 +350,18 @@ class WifiChessSession(val role: WifiRole) {
                 if (closed) break
                 sendLine("PING")
             }
+        }
+    }
+
+    private fun acquireWifiLock() {
+        runCatching {
+            if (wifiLock?.isHeld != true) wifiLock?.acquire()
+        }
+    }
+
+    private fun releaseWifiLock() {
+        runCatching {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
         }
     }
 
