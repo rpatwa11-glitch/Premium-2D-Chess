@@ -23,7 +23,12 @@ import java.io.BufferedWriter
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
@@ -68,7 +73,9 @@ class WifiChessSession(
 ) {
     companion object {
         const val PORT = 43127
+        private const val DISCOVERY_PORT = 43128
         private const val SERVICE_TYPE = "_woodenchess._tcp."
+        private const val DISCOVERY_QUERY = "FIND|WOODEN_CHESS|1"
     }
 
     private val job = SupervisorJob()
@@ -119,6 +126,18 @@ class WifiChessSession(
     private var output: BufferedWriter? = null
 
     @Volatile
+    private var broadcastResponderJob: Job? = null
+
+    @Volatile
+    private var broadcastResponderSocket: DatagramSocket? = null
+
+    @Volatile
+    private var broadcastScannerJob: Job? = null
+
+    @Volatile
+    private var broadcastScannerSocket: DatagramSocket? = null
+
+    @Volatile
     private var discoveryListener: NsdManager.DiscoveryListener? = null
 
     @Volatile
@@ -152,8 +171,11 @@ class WifiChessSession(
                     .take(14)
                     .ifBlank { "Android" }
 
+                val serviceName = "WoodenChess-$model"
+                startBroadcastResponder(serviceName)
+
                 val service = NsdServiceInfo().apply {
-                    serviceName = "WoodenChess-$model"
+                    this.serviceName = serviceName
                     serviceType = SERVICE_TYPE
                     port = PORT
                 }
@@ -170,10 +192,12 @@ class WifiChessSession(
                     }
 
                     override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
-                        failSession(
-                            "Could not advertise this game (NSD error $errorCode). Check Wi-Fi and try again."
-                        )
-                        runCatching { server.close() }
+                        if (!closed) {
+                            _state.value = WifiSessionState(
+                                status = WifiStatus.HOSTING,
+                                message = "Using local Wi-Fi search fallback (NSD error $errorCode). Waiting for a player."
+                            )
+                        }
                     }
 
                     override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
@@ -219,6 +243,8 @@ class WifiChessSession(
 
                             connection = peer
                             output = writer
+                            stopBroadcastResponder()
+                            unregisterService()
                             _state.value = _state.value.copy(
                                 status = WifiStatus.CONNECTED,
                                 message = "Opponent connected. You play White."
@@ -253,6 +279,7 @@ class WifiChessSession(
             status = WifiStatus.DISCOVERING,
             message = "Searching for Wooden Chess games on this Wi-Fi..."
         )
+        startBroadcastScanner()
 
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
@@ -316,9 +343,12 @@ class WifiChessSession(
             override fun onDiscoveryStopped(serviceType: String) = Unit
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                failSession(
-                    "Could not search this Wi-Fi network (NSD error $errorCode)."
-                )
+                if (!closed) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.DISCOVERING,
+                        message = "Using local Wi-Fi search fallback (NSD error $errorCode)..."
+                    )
+                }
                 stopDiscovery()
             }
 
@@ -344,6 +374,7 @@ class WifiChessSession(
     fun connectToHost(host: WifiHost) {
         if (role != WifiRole.GUEST || closed) return
         stopDiscovery()
+        stopBroadcastScanner()
 
         _state.value = _state.value.copy(
             status = WifiStatus.CONNECTING,
@@ -415,6 +446,8 @@ class WifiChessSession(
         heartbeatJob?.cancel()
         heartbeatJob = null
         stopDiscovery()
+        stopBroadcastScanner()
+        stopBroadcastResponder()
         unregisterService()
 
         runCatching { connection?.close() }
@@ -425,6 +458,184 @@ class WifiChessSession(
         output = null
         releaseNetworkLocks()
         job.cancel()
+    }
+
+    private fun startBroadcastResponder(serviceName: String) {
+        broadcastResponderJob?.cancel()
+        broadcastResponderJob = ioScope.launch {
+            var socket: DatagramSocket? = null
+            try {
+                socket = DatagramSocket(null).apply {
+                    reuseAddress = true
+                    broadcast = true
+                    bind(InetSocketAddress(DISCOVERY_PORT))
+                }
+                broadcastResponderSocket = socket
+                val buffer = ByteArray(256)
+
+                while (!closed) {
+                    val request = DatagramPacket(buffer, buffer.size)
+                    socket.receive(request)
+                    val query = String(
+                        request.data,
+                        request.offset,
+                        request.length,
+                        StandardCharsets.UTF_8
+                    )
+
+                    if (query == DISCOVERY_QUERY) {
+                        val replyText = "HOST|$serviceName|$PORT"
+                        val reply = replyText.toByteArray(StandardCharsets.UTF_8)
+                        socket.send(
+                            DatagramPacket(
+                                reply,
+                                reply.size,
+                                request.address,
+                                request.port
+                            )
+                        )
+                    }
+                }
+            } catch (error: Exception) {
+                if (!closed && error !is java.net.SocketException) {
+                    _state.value = _state.value.copy(
+                        message = "Host is running; broadcast fallback unavailable. Nearby search will also try NSD."
+                    )
+                }
+            } finally {
+                if (broadcastResponderSocket === socket) {
+                    broadcastResponderSocket = null
+                }
+                runCatching { socket?.close() }
+            }
+        }
+    }
+
+    private fun startBroadcastScanner() {
+        broadcastScannerJob?.cancel()
+        broadcastScannerJob = ioScope.launch {
+            while (!closed && _state.value.status == WifiStatus.DISCOVERING) {
+                val targets = findBroadcastTargets()
+                for ((localAddress, broadcastAddress) in targets) {
+                    if (closed || _state.value.status != WifiStatus.DISCOVERING) break
+
+                    var socket: DatagramSocket? = null
+                    try {
+                        socket = DatagramSocket(null).apply {
+                            reuseAddress = true
+                            broadcast = true
+                            soTimeout = 450
+                            bind(InetSocketAddress(localAddress, 0))
+                        }
+                        broadcastScannerSocket = socket
+
+                        val query = DISCOVERY_QUERY.toByteArray(StandardCharsets.UTF_8)
+                        socket.send(
+                            DatagramPacket(
+                                query,
+                                query.size,
+                                broadcastAddress,
+                                DISCOVERY_PORT
+                            )
+                        )
+
+                        val responseBytes = ByteArray(256)
+                        val response = DatagramPacket(responseBytes, responseBytes.size)
+                        socket.receive(response)
+                        parseBroadcastHost(
+                            String(
+                                response.data,
+                                response.offset,
+                                response.length,
+                                StandardCharsets.UTF_8
+                            ),
+                            response.address.hostAddress
+                        )
+                    } catch (_: java.net.SocketTimeoutException) {
+                        // No host replied on this interface during this scan.
+                    } catch (_: Exception) {
+                        // Keep trying other active network interfaces.
+                    } finally {
+                        if (broadcastScannerSocket === socket) {
+                            broadcastScannerSocket = null
+                        }
+                        runCatching { socket?.close() }
+                    }
+                }
+                delay(1_500)
+            }
+        }
+    }
+
+    private fun findBroadcastTargets(): List<Pair<InetAddress, InetAddress>> {
+        return try {
+            val targets = mutableListOf<Pair<InetAddress, InetAddress>>()
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+
+            while (interfaces.hasMoreElements()) {
+                val networkInterface = interfaces.nextElement()
+                if (!networkInterface.isUp || networkInterface.isLoopback) continue
+
+                for (interfaceAddress in networkInterface.interfaceAddresses) {
+                    val local = interfaceAddress.address
+                    val broadcast = interfaceAddress.broadcast
+
+                    if (
+                        local is Inet4Address &&
+                        broadcast is Inet4Address &&
+                        !local.isLoopbackAddress &&
+                        !local.isLinkLocalAddress &&
+                        local.isSiteLocalAddress
+                    ) {
+                        targets.add(local to broadcast)
+                    }
+                }
+            }
+
+            targets.distinctBy { "${it.first.hostAddress}|${it.second.hostAddress}" }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun parseBroadcastHost(message: String, address: String?) {
+        if (address.isNullOrBlank()) return
+        val parts = message.split('|')
+        if (parts.size != 3 || parts[0] != "HOST") return
+
+        val port = parts[2].toIntOrNull() ?: return
+        if (port !in 1..65535 || parts[1].isBlank()) return
+
+        val host = WifiHost(
+            serviceName = parts[1],
+            address = address,
+            port = port
+        )
+        val updated = (
+            _state.value.hosts.filterNot {
+                it.address == host.address && it.port == host.port
+            } + host
+        )
+
+        _state.value = _state.value.copy(
+            status = WifiStatus.DISCOVERING,
+            message = "Wooden Chess host found. Tap Connect to play.",
+            hosts = updated
+        )
+    }
+
+    private fun stopBroadcastScanner() {
+        broadcastScannerJob?.cancel()
+        broadcastScannerJob = null
+        runCatching { broadcastScannerSocket?.close() }
+        broadcastScannerSocket = null
+    }
+
+    private fun stopBroadcastResponder() {
+        broadcastResponderJob?.cancel()
+        broadcastResponderJob = null
+        runCatching { broadcastResponderSocket?.close() }
+        broadcastResponderSocket = null
     }
 
     private fun stopDiscovery() {
@@ -518,6 +729,8 @@ class WifiChessSession(
         heartbeatJob?.cancel()
         heartbeatJob = null
         stopDiscovery()
+        stopBroadcastScanner()
+        stopBroadcastResponder()
         unregisterService()
         runCatching { connection?.close() }
         runCatching { serverSocket?.close() }
