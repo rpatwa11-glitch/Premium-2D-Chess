@@ -171,7 +171,7 @@ fun GameScreen(
 
             if (
                 position == afterHumanMove &&
-                clockState.timedOutColor == null &&
+                clock.currentState().timedOutColor == null &&
                 move != null
             ) {
                 applyMove(move)
