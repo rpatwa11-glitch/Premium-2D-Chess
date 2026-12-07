@@ -94,7 +94,9 @@ object ChessEngine {
         color: PieceColor
     ): Boolean {
         val kingIndex = position.board.indexOfFirst {
-            it?.type == PieceType.KING && it.color == color
+            it != null &&
+                it.type == PieceType.KING &&
+                it.color == color
         }
 
         if (kingIndex == -1) return true
@@ -268,7 +270,26 @@ object ChessEngine {
                 ep.row == targetRow &&
                 ep.col == targetCol
             ) {
-                moves.add(ChessMove(row, col, targetRow, targetCol))
+                val capturedPawnRow = if (
+                    piece.color == PieceColor.WHITE
+                ) targetRow + 1 else targetRow - 1
+
+                val capturedPawn = if (inside(capturedPawnRow, targetCol)) {
+                    position.board[index(capturedPawnRow, targetCol)]
+                } else {
+                    null
+                }
+
+                if (
+                    capturedPawn == ChessPiece(
+                        PieceType.PAWN,
+                        piece.color.opposite()
+                    )
+                ) {
+                    moves.add(
+                        ChessMove(row, col, targetRow, targetCol)
+                    )
+                }
             }
         }
     }
@@ -740,11 +761,65 @@ object ChessEngine {
             if (isEmpty()) append("-")
         }
 
-        val ep = position.enPassant?.let {
+        val ep = position.enPassant?.takeIf {
+            hasLegalEnPassantCapture(position, it)
+        }?.let {
             "${it.row},${it.col}"
         } ?: "-"
 
         return "$boardKey|${position.turn}|$rights|$ep"
+    }
+
+    private fun hasLegalEnPassantCapture(
+        position: ChessPosition,
+        target: EnPassantTarget
+    ): Boolean {
+        val direction = if (position.turn == PieceColor.WHITE) -1 else 1
+        val sourceRow = target.row - direction
+        val capturedPawnRow = if (
+            position.turn == PieceColor.WHITE
+        ) target.row + 1 else target.row - 1
+
+        if (!inside(sourceRow, target.col) ||
+            !inside(capturedPawnRow, target.col)
+        ) return false
+
+        val capturedPawn = position.board[
+            index(capturedPawnRow, target.col)
+        ]
+
+        if (capturedPawn != ChessPiece(
+                PieceType.PAWN,
+                position.turn.opposite()
+            )
+        ) return false
+
+        for (sourceCol in listOf(target.col - 1, target.col + 1)) {
+            if (!inside(sourceRow, sourceCol)) continue
+
+            val pawn = position.board[index(sourceRow, sourceCol)]
+            if (pawn != ChessPiece(PieceType.PAWN, position.turn)) {
+                continue
+            }
+
+            val board = position.board.toMutableList()
+            board[index(sourceRow, sourceCol)] = null
+            board[index(capturedPawnRow, target.col)] = null
+            board[index(target.row, target.col)] =
+                ChessPiece(PieceType.PAWN, position.turn)
+
+            val simulated = position.copy(
+                board = board,
+                turn = position.turn.opposite(),
+                enPassant = null
+            )
+
+            if (!isKingInCheck(simulated, position.turn)) {
+                return true
+            }
+        }
+
+        return false
     }
 
     private fun inside(row: Int, col: Int): Boolean {
