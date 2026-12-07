@@ -306,6 +306,14 @@ class WifiChessSession(
                 writer.flush()
             } catch (error: Exception) {
                 if (!closed) {
+                    heartbeatJob?.cancel()
+                    heartbeatJob = null
+                    releaseWifiLock()
+                    try {
+                        connection?.close()
+                    } catch (_: Exception) {
+                    }
+                    output = null
                     _state.value = _state.value.copy(
                         status = WifiStatus.ERROR,
                         message = "Connection lost: ${error.message ?: "network error"}"
@@ -333,6 +341,17 @@ class WifiChessSession(
         heartbeatJob?.cancel()
         heartbeatJob = null
         releaseWifiLock()
+        try {
+            connection?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+        connection = null
+        serverSocket = null
+        output = null
 
         if (!closed) {
             _state.value = _state.value.copy(
