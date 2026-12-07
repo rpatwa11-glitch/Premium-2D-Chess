@@ -1,0 +1,325 @@
+package com.woodenchess.game.network
+
+import com.woodenchess.game.chess.ChessMove
+import com.woodenchess.game.chess.PieceType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.IOException
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+
+enum class WifiRole {
+    HOST,
+    GUEST
+}
+
+enum class WifiStatus {
+    IDLE,
+    HOSTING,
+    CONNECTING,
+    CONNECTED,
+    ERROR
+}
+
+data class WifiSessionState(
+    val status: WifiStatus = WifiStatus.IDLE,
+    val localIp: String = "",
+    val pin: String = "",
+    val message: String = ""
+)
+
+sealed interface WifiCommand {
+    data class Move(val move: ChessMove) : WifiCommand
+    data object Restart : WifiCommand
+    data object DrawClaim : WifiCommand
+}
+
+class WifiChessSession(val role: WifiRole) {
+    companion object {
+        const val PORT = 43127
+    }
+
+    private val job = SupervisorJob()
+    private val ioScope = CoroutineScope(job + Dispatchers.IO)
+    private val random = SecureRandom()
+    private val sendLock = Any()
+
+    private val _state = MutableStateFlow(WifiSessionState())
+    val state = _state.asStateFlow()
+
+    private val _incoming = MutableSharedFlow<WifiCommand>(extraBufferCapacity = 32)
+    val incoming = _incoming.asSharedFlow()
+
+    @Volatile
+    private var closed = false
+
+    private var serverSocket: ServerSocket? = null
+    private var connection: Socket? = null
+
+    @Volatile
+    private var output: BufferedWriter? = null
+
+    fun startHosting() {
+        if (role != WifiRole.HOST || closed) return
+
+        _state.value = WifiSessionState(
+            status = WifiStatus.CONNECTING,
+            message = "Starting a private game room..."
+        )
+
+        ioScope.launch {
+            try {
+                val server = ServerSocket(PORT)
+                serverSocket = server
+                val ip = findLocalIpv4() ?: "IP not found"
+                val pin = "%06d".format(random.nextInt(1_000_000))
+
+                _state.value = WifiSessionState(
+                    status = WifiStatus.HOSTING,
+                    localIp = ip,
+                    pin = pin,
+                    message = "Waiting for the other player"
+                )
+
+                val peer = server.accept()
+                peer.tcpNoDelay = true
+
+                val reader = BufferedReader(
+                    InputStreamReader(peer.getInputStream(), StandardCharsets.UTF_8)
+                )
+                val writer = BufferedWriter(
+                    OutputStreamWriter(peer.getOutputStream(), StandardCharsets.UTF_8)
+                )
+
+                val greeting = reader.readLine()
+                if (greeting != "JOIN|$pin") {
+                    writer.write("REJECT")
+                    writer.newLine()
+                    writer.flush()
+                    peer.close()
+                    throw IOException("Incorrect room PIN. Create a new room and try again.")
+                }
+
+                writer.write("ACCEPT")
+                writer.newLine()
+                writer.flush()
+
+                connection = peer
+                output = writer
+                _state.value = _state.value.copy(
+                    status = WifiStatus.CONNECTED,
+                    message = "Opponent connected. You play White."
+                )
+
+                readMessages(reader)
+            } catch (error: Exception) {
+                if (!closed) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.ERROR,
+                        message = error.message ?: "Could not start the Wi-Fi game."
+                    )
+                }
+            }
+        }
+    }
+
+    fun connectToHost(hostIp: String, roomPin: String) {
+        if (role != WifiRole.GUEST || closed) return
+
+        val address = hostIp.trim()
+        val pin = roomPin.trim()
+
+        if (address.isBlank() || pin.length != 6 || !pin.all { it.isDigit() }) {
+            _state.value = WifiSessionState(
+                status = WifiStatus.ERROR,
+                message = "Enter the host IP address and the 6-digit PIN."
+            )
+            return
+        }
+
+        _state.value = WifiSessionState(
+            status = WifiStatus.CONNECTING,
+            message = "Connecting to host..."
+        )
+
+        ioScope.launch {
+            try {
+                val peer = Socket()
+                peer.tcpNoDelay = true
+                peer.connect(InetSocketAddress(address, PORT), 8_000)
+
+                val reader = BufferedReader(
+                    InputStreamReader(peer.getInputStream(), StandardCharsets.UTF_8)
+                )
+                val writer = BufferedWriter(
+                    OutputStreamWriter(peer.getOutputStream(), StandardCharsets.UTF_8)
+                )
+
+                writer.write("JOIN|$pin")
+                writer.newLine()
+                writer.flush()
+
+                val response = reader.readLine()
+                if (response != "ACCEPT") {
+                    peer.close()
+                    throw IOException("Host rejected the PIN. Check it and try again.")
+                }
+
+                connection = peer
+                output = writer
+                _state.value = WifiSessionState(
+                    status = WifiStatus.CONNECTED,
+                    message = "Connected. You play Black."
+                )
+
+                readMessages(reader)
+            } catch (error: Exception) {
+                if (!closed) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.ERROR,
+                        message = error.message ?: "Could not connect to the host."
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendMove(move: ChessMove) {
+        val promotion = move.promotion?.name ?: "-"
+        sendLine("MOVE|${move.fromRow}|${move.fromCol}|${move.toRow}|${move.toCol}|$promotion")
+    }
+
+    fun sendRestart() {
+        sendLine("RESTART")
+    }
+
+    fun sendDrawClaim() {
+        sendLine("DRAW")
+    }
+
+    fun close() {
+        if (closed) return
+        sendLine("CLOSE")
+        closed = true
+
+        try {
+            connection?.close()
+        } catch (_: Exception) {
+        }
+
+        try {
+            serverSocket?.close()
+        } catch (_: Exception) {
+        }
+
+        connection = null
+        serverSocket = null
+        output = null
+        job.cancel()
+    }
+
+    private fun sendLine(line: String) {
+        synchronized(sendLock) {
+            val writer = output ?: return
+            try {
+                writer.write(line)
+                writer.newLine()
+                writer.flush()
+            } catch (error: Exception) {
+                if (!closed) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.ERROR,
+                        message = "Connection lost: ${error.message ?: "network error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun readMessages(reader: BufferedReader) {
+        while (!closed) {
+            val line = reader.readLine() ?: break
+            when {
+                line == "RESTART" -> _incoming.emit(WifiCommand.Restart)
+                line == "DRAW" -> _incoming.emit(WifiCommand.DrawClaim)
+                line == "CLOSE" -> break
+                line.startsWith("MOVE|") -> parseMove(line)?.let {
+                    _incoming.emit(WifiCommand.Move(it))
+                }
+            }
+        }
+
+        if (!closed) {
+            _state.value = _state.value.copy(
+                status = WifiStatus.ERROR,
+                message = "The other player disconnected."
+            )
+        }
+    }
+
+    private fun parseMove(line: String): ChessMove? {
+        val parts = line.split('|')
+        if (parts.size != 6) return null
+
+        val fromRow = parts[1].toIntOrNull() ?: return null
+        val fromCol = parts[2].toIntOrNull() ?: return null
+        val toRow = parts[3].toIntOrNull() ?: return null
+        val toCol = parts[4].toIntOrNull() ?: return null
+
+        if (
+            fromRow !in 0..7 || fromCol !in 0..7 ||
+            toRow !in 0..7 || toCol !in 0..7
+        ) return null
+
+        val promotion = if (parts[5] == "-") {
+            null
+        } else {
+            runCatching { PieceType.valueOf(parts[5]) }.getOrNull()
+                ?: return null
+        }
+
+        return ChessMove(fromRow, fromCol, toRow, toCol, promotion)
+    }
+
+    private fun findLocalIpv4(): String? {
+        return try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val networkInterface = interfaces.nextElement()
+                if (!networkInterface.isUp || networkInterface.isLoopback) continue
+
+                val addresses = networkInterface.inetAddresses
+                while (addresses.hasMoreElements()) {
+                    val address = addresses.nextElement()
+                    if (
+                        address is Inet4Address &&
+                        !address.isLoopbackAddress &&
+                        !address.isLinkLocalAddress &&
+                        address.isSiteLocalAddress
+                    ) {
+                        return address.hostAddress
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
