@@ -3,7 +3,9 @@ package com.woodenchess.game.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -141,7 +143,6 @@ fun GameScreen(
     fun handleSquareClick(row: Int, col: Int) {
         if (gameOver || isThinking) return
 
-        // In computer mode, the human controls White only.
         if (
             mode == GameMode.COMPUTER_VS_PLAYER &&
             position.turn == PieceColor.BLACK
@@ -200,7 +201,6 @@ fun GameScreen(
         selected = null
         status = ChessEngine.status(position)
 
-        // Restart both clocks after undo.
         clock.reset(timeMinutes)
         clock.start(position.turn)
     }
@@ -208,6 +208,7 @@ fun GameScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .background(
                 Brush.verticalGradient(
                     listOf(
