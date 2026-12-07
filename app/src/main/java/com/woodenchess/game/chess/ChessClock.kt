@@ -92,6 +92,25 @@ class ChessClock(
         publish()
     }
 
+    fun restore(state: ClockState) {
+        ticker?.cancel()
+        ticker = null
+
+        whiteMillis = state.whiteMillis.coerceAtLeast(0L)
+        blackMillis = state.blackMillis.coerceAtLeast(0L)
+        activeColor = state.activeColor
+        timedOutColor = state.timedOutColor
+
+        running = state.isRunning && timedOutColor == null
+        lastTick = System.nanoTime()
+
+        if (running) {
+            startTicker()
+        }
+
+        publish()
+    }
+
     fun currentState(): ClockState {
         return ClockState(
             whiteMillis = whiteMillis,
