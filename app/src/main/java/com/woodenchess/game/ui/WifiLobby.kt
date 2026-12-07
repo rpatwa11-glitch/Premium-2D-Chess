@@ -333,7 +333,7 @@ private fun nearbyPermissions(): List<String> {
 
     if (Build.VERSION.SDK_INT <= 28) {
         permissions += Manifest.permission.ACCESS_COARSE_LOCATION
-    } else if (Build.VERSION.SDK_INT <= 31) {
+    } else if (Build.VERSION.SDK_INT <= 32) {
         permissions += Manifest.permission.ACCESS_FINE_LOCATION
     }
 
@@ -343,7 +343,7 @@ private fun nearbyPermissions(): List<String> {
         permissions += Manifest.permission.BLUETOOTH_SCAN
     }
 
-    if (Build.VERSION.SDK_INT >= 32) {
+    if (Build.VERSION.SDK_INT >= 33) {
         permissions += Manifest.permission.NEARBY_WIFI_DEVICES
     }
 
