@@ -368,15 +368,16 @@ class WifiChessSession(
 
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
-                if (
-                    !closed &&
-                    generation == discoveryGeneration &&
-                    _state.value.status == WifiStatus.DISCOVERING
-                ) {
-                    _state.value = _state.value.copy(
-                        status = WifiStatus.DISCOVERING,
-                        message = "Searching for nearby hosts..."
-                    )
+                synchronized(stateLock) {
+                    if (
+                        !closed &&
+                        generation == discoveryGeneration &&
+                        _state.value.status == WifiStatus.DISCOVERING
+                    ) {
+                        _state.value = _state.value.copy(
+                            message = "Searching for nearby hosts..."
+                        )
+                    }
                 }
             }
 
@@ -439,17 +440,18 @@ class WifiChessSession(
             override fun onDiscoveryStopped(serviceType: String) = Unit
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                if (
-                    !closed &&
-                    generation == discoveryGeneration &&
-                    _state.value.status == WifiStatus.DISCOVERING
-                ) {
-                    _state.value = _state.value.copy(
-                        status = WifiStatus.DISCOVERING,
-                        message = "Using local Wi-Fi search fallback (NSD error $errorCode)..."
-                    )
+                synchronized(stateLock) {
+                    if (
+                        !closed &&
+                        generation == discoveryGeneration &&
+                        _state.value.status == WifiStatus.DISCOVERING
+                    ) {
+                        _state.value = _state.value.copy(
+                            message = "Using local Wi-Fi search fallback (NSD error $errorCode)..."
+                        )
+                    }
                 }
-                stopDiscovery()
+                if (generation == discoveryGeneration) stopDiscovery()
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
@@ -467,15 +469,16 @@ class WifiChessSession(
                 listener
             )
         } catch (error: Exception) {
-            if (
-                !closed &&
-                generation == discoveryGeneration &&
-                _state.value.status == WifiStatus.DISCOVERING
-            ) {
-                _state.value = _state.value.copy(
-                    status = WifiStatus.DISCOVERING,
-                    message = "Android service discovery unavailable. Continuing with hotspot broadcast search."
-                )
+            synchronized(stateLock) {
+                if (
+                    !closed &&
+                    generation == discoveryGeneration &&
+                    _state.value.status == WifiStatus.DISCOVERING
+                ) {
+                    _state.value = _state.value.copy(
+                        message = "Android service discovery unavailable. Continuing with hotspot broadcast search."
+                    )
+                }
             }
             if (generation == discoveryGeneration) stopDiscovery()
         }
