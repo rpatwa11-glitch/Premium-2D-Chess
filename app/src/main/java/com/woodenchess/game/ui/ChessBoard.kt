@@ -11,11 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.woodenchess.game.chess.ChessMove
@@ -26,7 +27,6 @@ import com.woodenchess.game.chess.PieceType
 private val WoodDark = Color(0xFF59351F)
 private val WoodLight = Color(0xFFC99B64)
 private val Ivory = Color(0xFFF6E9CE)
-private val Gold = Color(0xFFD7AD64)
 private val Selected = Color(0x8873B76B)
 private val LegalDot = Color(0x99513C27)
 
@@ -57,81 +57,76 @@ fun ChessBoard(
             )
             .padding(9.dp)
     ) {
-        Canvas(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
         ) {
-            val cell = size.width / 8f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cell = size.width / 8f
 
-            for (row in 0 until 8) {
-                for (col in 0 until 8) {
-                    val light = (row + col) % 2 == 0
+                for (row in 0 until 8) {
+                    for (col in 0 until 8) {
+                        val light = (row + col) % 2 == 0
 
-                    val base = if (light) {
-                        WoodLight
-                    } else {
-                        WoodDark
-                    }
-
-                    drawRect(
-                        color = base,
-                        topLeft = Offset(col * cell, row * cell),
-                        size = Size(cell, cell)
-                    )
-
-                    // Subtle wooden grain lines
-                    if (light) {
-                        for (line in 1..3) {
-                            val y = row * cell + cell * line / 4f
-                            drawLine(
-                                color = Color(0x18804D25),
-                                start = Offset(col * cell + 3f, y),
-                                end = Offset((col + 1) * cell - 3f, y),
-                                strokeWidth = 1f
-                            )
-                        }
-                    }
-
-                    if (selectedSquare == row to col) {
                         drawRect(
-                            color = Selected,
+                            color = if (light) WoodLight else WoodDark,
                             topLeft = Offset(col * cell, row * cell),
                             size = Size(cell, cell)
                         )
-                    }
 
-                    if ((row to col) in legalTargets) {
-                        drawCircle(
-                            color = LegalDot,
-                            radius = cell * 0.13f,
-                            center = Offset(
-                                col * cell + cell / 2f,
-                                row * cell + cell / 2f
+                        if (light) {
+                            for (line in 1..3) {
+                                val y = row * cell + cell * line / 4f
+                                drawLine(
+                                    color = Color(0x18804D25),
+                                    start = Offset(col * cell + 3f, y),
+                                    end = Offset((col + 1) * cell - 3f, y),
+                                    strokeWidth = 1f
+                                )
+                            }
+                        }
+
+                        if (selectedSquare == row to col) {
+                            drawRect(
+                                color = Selected,
+                                topLeft = Offset(col * cell, row * cell),
+                                size = Size(cell, cell)
                             )
-                        )
+                        }
+
+                        if ((row to col) in legalTargets) {
+                            drawCircle(
+                                color = LegalDot,
+                                radius = cell * 0.13f,
+                                center = Offset(
+                                    col * cell + cell / 2f,
+                                    row * cell + cell / 2f
+                                )
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        Column {
-            for (row in 0 until 8) {
-                Row {
-                    for (col in 0 until 8) {
-                        val piece = board[row * 8 + col]
+            Column(modifier = Modifier.fillMaxSize()) {
+                for (row in 0 until 8) {
+                    Row(modifier = Modifier.weight(1f)) {
+                        for (col in 0 until 8) {
+                            val piece = board[row * 8 + col]
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                                .clickable {
-                                    onSquareClick(row, col)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (piece != null) {
-                                ChessPieceView(piece)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clickable {
+                                        onSquareClick(row, col)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (piece != null) {
+                                    ChessPieceView(piece)
+                                }
                             }
                         }
                     }
@@ -152,17 +147,17 @@ private fun ChessPieceView(piece: ChessPiece) {
         PieceType.PAWN -> "♟"
     }
 
-    val isWhite = piece.color == PieceColor.WHITE
-
     Text(
         text = symbol,
         fontSize = 34.sp,
         fontWeight = FontWeight.Bold,
-        color = if (isWhite) Ivory else Color(0xFF241B16),
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(2.dp),
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        color = if (piece.color == PieceColor.WHITE) {
+            Ivory
+        } else {
+            Color(0xFF241B16)
+        },
+        modifier = Modifier.fillMaxSize(),
+        textAlign = TextAlign.Center,
         lineHeight = 38.sp
     )
 }
