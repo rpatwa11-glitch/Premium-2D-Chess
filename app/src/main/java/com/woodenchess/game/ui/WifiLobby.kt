@@ -14,28 +14,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.woodenchess.game.network.WifiChessSession
+import com.woodenchess.game.network.WifiHost
 import com.woodenchess.game.network.WifiRole
 import com.woodenchess.game.network.WifiSessionState
 import com.woodenchess.game.network.WifiStatus
@@ -53,8 +50,6 @@ fun WifiLobby(
 ) {
     val context = LocalContext.current
     var session by remember { mutableStateOf<WifiChessSession?>(null) }
-    var hostIp by remember { mutableStateOf("") }
-    var roomPin by remember { mutableStateOf("") }
     val transferred = remember { mutableStateOf(false) }
 
     val connectionState by (
@@ -109,20 +104,20 @@ fun WifiLobby(
         Spacer(Modifier.height(8.dp))
 
         Text(
-            "Both phones must be connected to the same Wi-Fi network or one phone's hotspot.",
+            "No IP address or PIN entry. Wooden Chess will find nearby game hosts automatically.",
             color = LobbyMuted,
             fontSize = 13.sp
         )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
 
         Text(
-            "Turn off VPN on both phones. Avoid guest Wi-Fi or router settings called AP Isolation / Client Isolation.",
+            "First, turn on one phone's hotspot. Connect the second phone to that hotspot in Android Wi-Fi Settings. Keep both phones on that same network.",
             color = LobbyAccent,
-            fontSize = 11.sp
+            fontSize = 12.sp
         )
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
 
         LobbySection {
             Text(
@@ -135,7 +130,7 @@ fun WifiLobby(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                "Create a room on this phone. Share the IP address and 6-digit PIN with the other player.",
+                "Choose this on the phone whose hotspot is ON. It will advertise a nearby Wooden Chess game.",
                 color = LobbyText,
                 fontSize = 13.sp
             )
@@ -144,6 +139,7 @@ fun WifiLobby(
 
             Button(
                 onClick = {
+                    transferred.value = false
                     val newSession = WifiChessSession(WifiRole.HOST, context)
                     session = newSession
                     newSession.startHosting()
@@ -155,26 +151,28 @@ fun WifiLobby(
                     contentColor = LobbyBackground
                 )
             ) {
-                Text("CREATE WI-FI ROOM", fontWeight = FontWeight.Bold)
+                Text("MAKE THIS PHONE THE HOST", fontWeight = FontWeight.Bold)
             }
 
-            if (connectionState.status == WifiStatus.HOSTING) {
+            if (
+                connectionState.status == WifiStatus.STARTING ||
+                connectionState.status == WifiStatus.HOSTING
+            ) {
                 Spacer(Modifier.height(12.dp))
-                Text("HOST IP ADDRESS", color = LobbyMuted, fontSize = 11.sp)
                 Text(
-                    connectionState.localIp,
-                    color = LobbyText,
-                    fontSize = 22.sp,
+                    if (connectionState.status == WifiStatus.HOSTING) {
+                        "HOST VISIBLE TO NEARBY PLAYERS"
+                    } else {
+                        "STARTING HOST..."
+                    },
+                    color = LobbyAccent,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.height(8.dp))
-                Text("ROOM PIN", color = LobbyMuted, fontSize = 11.sp)
                 Text(
-                    connectionState.pin,
-                    color = LobbyAccent,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 5.sp
+                    connectionState.message,
+                    color = LobbyText,
+                    fontSize = 12.sp
                 )
             }
         }
@@ -183,7 +181,7 @@ fun WifiLobby(
 
         LobbySection {
             Text(
-                "JOIN A GAME",
+                "FIND A GAME",
                 color = LobbyAccent,
                 fontWeight = FontWeight.Bold,
                 fontSize = 17.sp
@@ -192,90 +190,77 @@ fun WifiLobby(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                "Enter the host phone's IP address and room PIN.",
+                "Choose this on the phone connected to the hotspot. Nearby Wooden Chess hosts will appear below.",
                 color = LobbyText,
                 fontSize = 13.sp
             )
 
-            Spacer(Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = hostIp,
-                onValueChange = { hostIp = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Host IP address") },
-                placeholder = { Text("Example: 192.168.1.5") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = LobbyText,
-                    unfocusedTextColor = LobbyText,
-                    focusedBorderColor = LobbyAccent,
-                    unfocusedBorderColor = LobbyMuted,
-                    focusedLabelColor = LobbyAccent,
-                    unfocusedLabelColor = LobbyMuted,
-                    cursorColor = LobbyAccent
-                )
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = roomPin,
-                onValueChange = { value ->
-                    roomPin = value.filter { it.isDigit() }.take(6)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("6-digit room PIN") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = LobbyText,
-                    unfocusedTextColor = LobbyText,
-                    focusedBorderColor = LobbyAccent,
-                    unfocusedBorderColor = LobbyMuted,
-                    focusedLabelColor = LobbyAccent,
-                    unfocusedLabelColor = LobbyMuted,
-                    cursorColor = LobbyAccent
-                )
-            )
-
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
             Button(
                 onClick = {
+                    transferred.value = false
                     val newSession = WifiChessSession(WifiRole.GUEST, context)
                     session = newSession
-                    newSession.connectToHost(hostIp, roomPin)
+                    newSession.startDiscovery()
                 },
-                enabled = session == null && hostIp.isNotBlank() && roomPin.length == 6,
+                enabled = session == null,
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LobbyAccent,
                     contentColor = LobbyBackground
                 )
             ) {
-                Text("CONNECT TO HOST", fontWeight = FontWeight.Bold)
+                Text("SEARCH FOR NEARBY GAMES", fontWeight = FontWeight.Bold)
+            }
+
+            if (connectionState.status == WifiStatus.DISCOVERING) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    connectionState.message,
+                    color = LobbyAccent,
+                    fontSize = 12.sp
+                )
+
+                if (connectionState.hosts.isEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "No host found yet. Keep the host phone on this screen and check that both phones are connected to the same hotspot or Wi-Fi.",
+                        color = LobbyMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+
+            connectionState.hosts.forEach { host ->
+                Spacer(Modifier.height(12.dp))
+                HostCard(
+                    host = host,
+                    enabled = connectionState.status == WifiStatus.DISCOVERING,
+                    onConnect = {
+                        session?.connectToHost(host)
+                    }
+                )
+            }
+
+            if (connectionState.status == WifiStatus.CONNECTING) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    connectionState.message,
+                    color = LobbyAccent,
+                    fontSize = 12.sp
+                )
             }
         }
 
-        if (
-            connectionState.status == WifiStatus.CONNECTING ||
-            connectionState.status == WifiStatus.ERROR
-        ) {
+        if (connectionState.status == WifiStatus.ERROR) {
             Spacer(Modifier.height(14.dp))
             Text(
                 connectionState.message,
-                color = if (connectionState.status == WifiStatus.ERROR) {
-                    Color(0xFFD29B91)
-                } else {
-                    LobbyAccent
-                },
+                color = Color(0xFFD29B91),
                 fontSize = 13.sp
             )
-        }
 
-        if (session != null && connectionState.status == WifiStatus.ERROR) {
             TextButton(
                 onClick = {
                     session?.close()
@@ -283,17 +268,60 @@ fun WifiLobby(
                     transferred.value = false
                 }
             ) {
-                Text("TRY AGAIN", color = LobbyAccent)
+                Text("TRY AGAIN / SEARCH AGAIN", color = LobbyAccent)
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
 
         Text(
-            "No cloud server is used; game moves travel only over the local Wi-Fi network.",
+            "Host plays White. Connected player plays Black. Moves stay on the local Wi-Fi network.",
             color = LobbyMuted,
             fontSize = 11.sp
         )
+    }
+}
+
+@Composable
+private fun HostCard(
+    host: WifiHost,
+    enabled: Boolean,
+    onConnect: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF3B4A40), RoundedCornerShape(12.dp))
+            .padding(12.dp)
+    ) {
+        Text(
+            host.serviceName,
+            color = LobbyText,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp
+        )
+
+        Spacer(Modifier.height(3.dp))
+
+        Text(
+            "Nearby host • ${host.address}",
+            color = LobbyMuted,
+            fontSize = 11.sp
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Button(
+            onClick = onConnect,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LobbyAccent,
+                contentColor = LobbyBackground
+            )
+        ) {
+            Text("CONNECT", fontWeight = FontWeight.Bold)
+        }
     }
 }
 
