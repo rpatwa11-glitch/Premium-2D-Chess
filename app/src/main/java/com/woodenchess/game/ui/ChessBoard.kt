@@ -158,17 +158,29 @@ private fun ChessPieceView(piece: ChessPiece) {
         PieceType.PAWN -> "♟"
     }
 
-    Text(
-        text = symbol,
-        fontSize = 46.sp,
-        fontWeight = FontWeight.Bold,
-        color = if (piece.color == PieceColor.WHITE) {
-            Ivory
-        } else {
-            DarkPiece
-        },
-        modifier = Modifier.fillMaxSize(),
-        textAlign = TextAlign.Center,
-        lineHeight = 48.sp
-    )
+    val foreground = if (piece.color == PieceColor.WHITE) Ivory else DarkPiece
+    val outline = if (piece.color == PieceColor.WHITE) {
+        Color(0xFF26352D)
+    } else {
+        Color(0xFFB8C7B8)
+    }
+
+    Box(contentAlignment = Alignment.Center) {
+        Text(
+            text = symbol,
+            fontSize = 49.sp,
+            fontWeight = FontWeight.Bold,
+            color = outline,
+            textAlign = TextAlign.Center,
+            lineHeight = 50.sp
+        )
+        Text(
+            text = symbol,
+            fontSize = 45.sp,
+            fontWeight = FontWeight.Bold,
+            color = foreground,
+            textAlign = TextAlign.Center,
+            lineHeight = 47.sp
+        )
+    }
 }
