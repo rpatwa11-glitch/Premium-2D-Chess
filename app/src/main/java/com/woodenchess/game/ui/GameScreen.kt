@@ -617,6 +617,11 @@ fun GameScreen(
 
                 isThinking -> "COMPUTER IS THINKING..."
 
+                mode == GameMode.WIFI_MULTIPLAYER &&
+                    localColor == PieceColor.BLACK &&
+                    !hasReceivedSync ->
+                    "SYNCHRONISING GAME STATE..."
+
                 status == PositionStatus.CHECK ->
                     "${position.turn} IS IN CHECK!"
 
