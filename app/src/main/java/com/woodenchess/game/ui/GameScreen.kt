@@ -390,16 +390,33 @@ fun GameScreen(
         }
 
         if (mode == GameMode.WIFI_MULTIPLAYER) {
-            Text(
-                if (wifiState.status == WifiStatus.CONNECTED) {
-                    "WI-FI CONNECTED • LOCAL NETWORK"
+            val connectionLabel = when (wifiState.status) {
+                WifiStatus.CONNECTED -> "WI-FI CONNECTED • LOCAL NETWORK"
+                WifiStatus.HOSTING -> "HOST READY • WAITING FOR OPPONENT"
+                WifiStatus.DISCOVERING -> if (wifiState.hosts.isEmpty()) {
+                    "SEARCHING FOR NEARBY HOST..."
                 } else {
-                    "WI-FI: ${wifiState.message}"
-                },
+                    "HOST FOUND • READY TO RECONNECT"
+                }
+                WifiStatus.CONNECTING -> "CONNECTING TO OPPONENT..."
+                WifiStatus.STARTING -> "STARTING WI-FI HOST..."
+                WifiStatus.ERROR -> "WI-FI ERROR • CHECK CONNECTION"
+                WifiStatus.IDLE -> "WI-FI NOT STARTED"
+            }
+            Text(
+                connectionLabel,
                 color = if (wifiState.status == WifiStatus.CONNECTED) Sage else Muted,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Bold
             )
+            if (wifiState.status != WifiStatus.CONNECTED) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    wifiState.message,
+                    color = Muted,
+                    fontSize = 10.sp
+                )
+            }
             Spacer(Modifier.height(8.dp))
         } else {
             Spacer(Modifier.height(10.dp))
@@ -506,7 +523,42 @@ fun GameScreen(
 
         if (
             mode == GameMode.WIFI_MULTIPLAYER &&
-            wifiState.status != WifiStatus.CONNECTED
+            wifiState.status == WifiStatus.DISCOVERING &&
+            wifiState.hosts.isNotEmpty()
+        ) {
+            Spacer(Modifier.height(8.dp))
+            wifiState.hosts.forEach { host ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Panel, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(host.serviceName, color = Cream, fontWeight = FontWeight.Bold)
+                        Text("Nearby host", color = Muted, fontSize = 10.sp)
+                    }
+                    Button(
+                        onClick = { wifiSession?.connectToHost(host) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Sage,
+                            contentColor = Background
+                        )
+                    ) {
+                        Text("RECONNECT")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+
+        if (
+            mode == GameMode.WIFI_MULTIPLAYER &&
+            wifiState.status != WifiStatus.CONNECTED &&
+            wifiState.status != WifiStatus.DISCOVERING &&
+            wifiState.status != WifiStatus.HOSTING
         ) {
             Spacer(Modifier.height(8.dp))
             Button(
