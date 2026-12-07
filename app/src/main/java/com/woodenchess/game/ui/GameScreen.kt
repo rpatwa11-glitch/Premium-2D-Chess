@@ -63,6 +63,19 @@ fun GameScreen(
         )
     }
 
+    var clockHistory by remember(timeMinutes) {
+        mutableStateOf(
+            listOf(
+                ClockState(
+                    whiteMillis = timeMinutes * 60_000L,
+                    blackMillis = timeMinutes * 60_000L,
+                    activeColor = PieceColor.WHITE,
+                    isRunning = true
+                )
+            )
+        )
+    }
+
     val clock = remember(timeMinutes) {
         ChessClock(
             initialMinutes = timeMinutes,
@@ -74,6 +87,7 @@ fun GameScreen(
 
     DisposableEffect(clock) {
         clock.start(PieceColor.WHITE)
+
         onDispose {
             aiJob?.cancel()
             clock.dispose()
@@ -112,6 +126,8 @@ fun GameScreen(
         ) {
             clock.pause()
         }
+
+        clockHistory = clockHistory + clock.currentState()
 
         return next
     }
@@ -156,6 +172,7 @@ fun GameScreen(
 
         if (matchingMove != null) {
             val next = applyMove(matchingMove)
+
             if (next != null) {
                 startComputerMove(next)
             }
@@ -174,6 +191,7 @@ fun GameScreen(
         isThinking = false
 
         val fresh = ChessEngine.initialPosition()
+
         position = fresh
         history = listOf(fresh)
         selected = null
@@ -181,6 +199,8 @@ fun GameScreen(
 
         clock.reset(timeMinutes)
         clock.start(PieceColor.WHITE)
+
+        clockHistory = listOf(clock.currentState())
     }
 
     fun undoMove() {
@@ -198,11 +218,15 @@ fun GameScreen(
 
         history = history.take(newSize)
         position = history.last()
+
+        clockHistory = clockHistory.take(newSize)
+
+        val previousClockState = clockHistory.last()
+
+        clock.restore(previousClockState)
+
         selected = null
         status = ChessEngine.status(position)
-
-        clock.reset(timeMinutes)
-        clock.start(position.turn)
     }
 
     Column(
