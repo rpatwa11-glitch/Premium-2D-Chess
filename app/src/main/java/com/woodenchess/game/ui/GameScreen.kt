@@ -14,6 +14,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.woodenchess.game.chess.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Background = Color(0xFF21150F)
 private val Panel = Color(0xFF38251A)
@@ -27,13 +31,13 @@ fun GameScreen(
     timeMinutes: Int,
     onExit: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+
     var position by remember {
         mutableStateOf(ChessEngine.initialPosition())
     }
 
-    var selected by remember {
-        mutableStateOf<Pair<Int, Int>?>(null)
-    }
+    var selected by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     var history by remember {
         mutableStateOf(listOf(position))
@@ -43,30 +47,146 @@ fun GameScreen(
         mutableStateOf(ChessEngine.status(position))
     }
 
+    var isThinking by remember { mutableStateOf(false) }
+    var aiJob by remember { mutableStateOf<Job?>(null) }
+
+    var clockState by remember(timeMinutes) {
+        mutableStateOf(
+            ClockState(
+                whiteMillis = timeMinutes * 60_000L,
+                blackMillis = timeMinutes * 60_000L,
+                activeColor = PieceColor.WHITE,
+                isRunning = false
+            )
+        )
+    }
+
+    val clock = remember(timeMinutes) {
+        ChessClock(
+            initialMinutes = timeMinutes,
+            scope = scope,
+            onTick = { clockState = it },
+            onTimeout = { }
+        )
+    }
+
+    DisposableEffect(clock) {
+        clock.start(PieceColor.WHITE)
+        onDispose {
+            aiJob?.cancel()
+            clock.dispose()
+        }
+    }
+
+    val gameOver = status == PositionStatus.CHECKMATE ||
+        status == PositionStatus.STALEMATE ||
+        status == PositionStatus.DRAW ||
+        clockState.timedOutColor != null
+
     val legalMoves = remember(position, selected) {
         selected?.let {
-            ChessEngine.legalMovesFrom(position, it.first, it.second)
+            ChessEngine.legalMovesFrom(
+                position,
+                it.first,
+                it.second
+            )
         } ?: emptyList()
     }
 
-    fun playMove(move: ChessMove) {
-        val next = ChessEngine.makeMove(position, move) ?: return
+    fun applyMove(move: ChessMove): ChessPosition? {
+        val next = ChessEngine.makeMove(position, move) ?: return null
+
         position = next
         history = history + next
         selected = null
         status = ChessEngine.status(next)
+
+        clock.switchTurn()
+
+        if (
+            status == PositionStatus.CHECKMATE ||
+            status == PositionStatus.STALEMATE ||
+            status == PositionStatus.DRAW
+        ) {
+            clock.pause()
+        }
+
+        return next
+    }
+
+    fun startComputerMove(afterHumanMove: ChessPosition) {
+        if (mode != GameMode.COMPUTER_VS_PLAYER) return
+        if (afterHumanMove.turn != PieceColor.BLACK) return
+
+        isThinking = true
+
+        aiJob?.cancel()
+        aiJob = scope.launch {
+            val move = withContext(Dispatchers.Default) {
+                ChessAI.chooseMove(afterHumanMove, difficulty)
+            }
+
+            if (
+                position == afterHumanMove &&
+                clockState.timedOutColor == null &&
+                move != null
+            ) {
+                applyMove(move)
+            }
+
+            isThinking = false
+        }
+    }
+
+    fun handleSquareClick(row: Int, col: Int) {
+        if (gameOver || isThinking) return
+
+        // In computer mode, the human controls White only.
+        if (
+            mode == GameMode.COMPUTER_VS_PLAYER &&
+            position.turn == PieceColor.BLACK
+        ) return
+
+        val current = position.board[row * 8 + col]
+
+        val matchingMove = legalMoves.firstOrNull {
+            it.toRow == row && it.toCol == col
+        }
+
+        if (matchingMove != null) {
+            val next = applyMove(matchingMove)
+            if (next != null) {
+                startComputerMove(next)
+            }
+        } else if (
+            current != null &&
+            current.color == position.turn
+        ) {
+            selected = row to col
+        } else {
+            selected = null
+        }
     }
 
     fun resetGame() {
+        aiJob?.cancel()
+        isThinking = false
+
         val fresh = ChessEngine.initialPosition()
         position = fresh
         history = listOf(fresh)
         selected = null
         status = ChessEngine.status(fresh)
+
+        clock.reset(timeMinutes)
+        clock.start(PieceColor.WHITE)
     }
 
     fun undoMove() {
-        if (history.size <= 1) return
+        if (history.size <= 1 || gameOver) return
+
+        aiJob?.cancel()
+        isThinking = false
 
         val removeCount = if (
             mode == GameMode.COMPUTER_VS_PLAYER &&
@@ -74,10 +194,15 @@ fun GameScreen(
         ) 2 else 1
 
         val newSize = (history.size - removeCount).coerceAtLeast(1)
+
         history = history.take(newSize)
         position = history.last()
         selected = null
         status = ChessEngine.status(position)
+
+        // Restart both clocks after undo.
+        clock.reset(timeMinutes)
+        clock.start(position.turn)
     }
 
     Column(
@@ -116,19 +241,22 @@ fun GameScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         PlayerPanel(
-            name = "BLACK",
-            subtitle = if (mode == GameMode.COMPUTER_VS_PLAYER) {
-                "Computer • $difficulty"
+            name = if (mode == GameMode.COMPUTER_VS_PLAYER) {
+                "BLACK • COMPUTER"
             } else {
-                "Player 2"
+                "BLACK • PLAYER 2"
             },
-            active = position.turn == PieceColor.BLACK &&
-                status != PositionStatus.CHECKMATE &&
-                status != PositionStatus.STALEMATE &&
-                status != PositionStatus.DRAW
+            subtitle = if (mode == GameMode.COMPUTER_VS_PLAYER) {
+                "Difficulty: $difficulty"
+            } else {
+                "Local multiplayer"
+            },
+            time = formatTime(clockState.blackMillis),
+            active = clockState.activeColor == PieceColor.BLACK &&
+                clockState.isRunning
         )
 
         Spacer(Modifier.height(12.dp))
@@ -138,28 +266,7 @@ fun GameScreen(
             selectedSquare = selected,
             legalMoves = legalMoves,
             onSquareClick = { row, col ->
-                if (
-                    status == PositionStatus.CHECKMATE ||
-                    status == PositionStatus.STALEMATE ||
-                    status == PositionStatus.DRAW
-                ) return@ChessBoard
-
-                val current = position.board[row * 8 + col]
-
-                val matchingMove = legalMoves.firstOrNull {
-                    it.toRow == row && it.toCol == col
-                }
-
-                if (matchingMove != null) {
-                    playMove(matchingMove)
-                } else if (
-                    current != null &&
-                    current.color == position.turn
-                ) {
-                    selected = row to col
-                } else {
-                    selected = null
-                }
+                handleSquareClick(row, col)
             },
             modifier = Modifier.fillMaxWidth()
         )
@@ -167,28 +274,39 @@ fun GameScreen(
         Spacer(Modifier.height(12.dp))
 
         PlayerPanel(
-            name = "WHITE",
-            subtitle = "Player 1",
-            active = position.turn == PieceColor.WHITE &&
-                status != PositionStatus.CHECKMATE &&
-                status != PositionStatus.STALEMATE &&
-                status != PositionStatus.DRAW
+            name = "WHITE • PLAYER 1",
+            subtitle = "Your side",
+            time = formatTime(clockState.whiteMillis),
+            active = clockState.activeColor == PieceColor.WHITE &&
+                clockState.isRunning
         )
 
         Spacer(Modifier.height(12.dp))
 
         Text(
-            text = when (status) {
-                PositionStatus.ACTIVE -> "${position.turn} TO MOVE"
-                PositionStatus.CHECK -> "${position.turn} IS IN CHECK!"
-                PositionStatus.CHECKMATE ->
+            text = when {
+                clockState.timedOutColor != null ->
+                    "${clockState.timedOutColor} TIME OUT"
+
+                status == PositionStatus.CHECKMATE ->
                     "CHECKMATE • ${position.turn.opposite()} WINS"
-                PositionStatus.STALEMATE -> "STALEMATE • DRAW"
-                PositionStatus.DRAW -> "DRAW"
+
+                status == PositionStatus.STALEMATE ->
+                    "STALEMATE • DRAW"
+
+                status == PositionStatus.DRAW ->
+                    "DRAW"
+
+                isThinking -> "COMPUTER IS THINKING..."
+
+                status == PositionStatus.CHECK ->
+                    "${position.turn} IS IN CHECK!"
+
+                else -> "${position.turn} TO MOVE"
             },
             color = Gold,
             fontWeight = FontWeight.Bold,
-            fontSize = 16.sp
+            fontSize = 15.sp
         )
 
         Spacer(Modifier.height(12.dp))
@@ -199,6 +317,7 @@ fun GameScreen(
         ) {
             OutlinedButton(
                 onClick = { undoMove() },
+                enabled = history.size > 1 && !gameOver,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("UNDO", color = Cream)
@@ -230,6 +349,7 @@ fun GameScreen(
 private fun PlayerPanel(
     name: String,
     subtitle: String,
+    time: String,
     active: Boolean
 ) {
     Row(
@@ -239,7 +359,7 @@ private fun PlayerPanel(
                 if (active) Color(0xFF654326) else Panel,
                 RoundedCornerShape(12.dp)
             )
-            .padding(14.dp),
+            .padding(12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -248,21 +368,29 @@ private fun PlayerPanel(
                 name,
                 color = Gold,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
+                fontSize = 14.sp
             )
 
             Text(
                 subtitle,
                 color = Cream,
-                fontSize = 12.sp
+                fontSize = 11.sp
             )
         }
 
         Text(
-            if (active) "● YOUR TURN" else "WAITING",
-            color = if (active) Gold else Color.Gray,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
+            time,
+            color = if (active) Gold else Cream,
+            fontWeight = FontWeight.Bold,
+            fontSize = 21.sp
         )
     }
+}
+
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+
+    return "%02d:%02d".format(minutes, seconds)
 }
