@@ -279,19 +279,39 @@ fun GameScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            TextButton(onClick = onExit) {
-                Text("← BACK", color = Gold)
+            TextButton(
+                onClick = onExit,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            ) {
+                Text(
+                    "← BACK",
+                    color = Gold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
 
             Text(
                 "WOODEN CHESS",
                 color = Gold,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
             )
 
-            TextButton(onClick = { resetGame() }) {
-                Text("RESTART", color = Gold)
+            TextButton(
+                onClick = { resetGame() },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            ) {
+                Text(
+                    "RESET",
+                    color = Gold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 
