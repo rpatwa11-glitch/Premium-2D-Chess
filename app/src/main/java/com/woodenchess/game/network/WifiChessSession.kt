@@ -175,23 +175,27 @@ class WifiChessSession(
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
                 registeredService = info
-                if (
-                    !closed &&
-                    _state.value.status in setOf(WifiStatus.STARTING, WifiStatus.HOSTING)
-                ) {
-                    _state.value = _state.value.copy(
-                        status = WifiStatus.HOSTING,
-                        message = "Host is visible. Waiting for the other player."
-                    )
+                synchronized(stateLock) {
+                    if (
+                        !closed &&
+                        _state.value.status in setOf(WifiStatus.STARTING, WifiStatus.HOSTING)
+                    ) {
+                        _state.value = _state.value.copy(
+                            status = WifiStatus.HOSTING,
+                            message = "Host is visible. Waiting for the other player."
+                        )
+                    }
                 }
             }
 
             override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
-                if (!closed && _state.value.status != WifiStatus.CONNECTED) {
-                    _state.value = _state.value.copy(
-                        status = WifiStatus.HOSTING,
-                        message = "Host is running. Nearby search is using local Wi-Fi fallback."
-                    )
+                synchronized(stateLock) {
+                    if (!closed && _state.value.status != WifiStatus.CONNECTED) {
+                        _state.value = _state.value.copy(
+                            status = WifiStatus.HOSTING,
+                            message = "Host is running. Nearby search is using local Wi-Fi fallback."
+                        )
+                    }
                 }
             }
 
@@ -211,11 +215,13 @@ class WifiChessSession(
                 listener
             )
         } catch (_: Exception) {
-            if (_state.value.status != WifiStatus.CONNECTED) {
-                _state.value = _state.value.copy(
-                    status = WifiStatus.HOSTING,
-                    message = "Host is running. Nearby search is using local Wi-Fi fallback."
-                )
+            synchronized(stateLock) {
+                if (_state.value.status != WifiStatus.CONNECTED) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.HOSTING,
+                        message = "Host is running. Nearby search is using local Wi-Fi fallback."
+                    )
+                }
             }
         }
     }
@@ -313,20 +319,24 @@ class WifiChessSession(
                             accepted = true
                             stopBroadcastResponder()
                             unregisterService()
-                            _state.value = _state.value.copy(
-                                status = WifiStatus.CONNECTED,
-                                message = "Opponent connected. You play White."
-                            )
+                            synchronized(stateLock) {
+                                _state.value = _state.value.copy(
+                                    status = WifiStatus.CONNECTED,
+                                    message = "Opponent connected. You play White."
+                                )
+                            }
                             lastInboundAtNanos = System.nanoTime()
                             startHeartbeat()
                             readMessages(reader)
 
                             if (!closed) {
                                 closePeerConnection()
-                                _state.value = WifiSessionState(
-                                    status = WifiStatus.HOSTING,
-                                    message = "Player disconnected. Waiting for another player..."
-                                )
+                                synchronized(stateLock) {
+                                    _state.value = WifiSessionState(
+                                        status = WifiStatus.HOSTING,
+                                        message = "Player disconnected. Waiting for another player..."
+                                    )
+                                }
                                 startBroadcastResponder(serviceName)
                                 registerHostService(serviceName)
                             }
@@ -334,10 +344,12 @@ class WifiChessSession(
                     } catch (error: Exception) {
                         if (!closed && accepted) {
                             closePeerConnection()
-                            _state.value = WifiSessionState(
-                                status = WifiStatus.HOSTING,
-                                message = "Player disconnected. Waiting for another player..."
-                            )
+                            synchronized(stateLock) {
+                                _state.value = WifiSessionState(
+                                    status = WifiStatus.HOSTING,
+                                    message = "Player disconnected. Waiting for another player..."
+                                )
+                            }
                             startBroadcastResponder(serviceName)
                             registerHostService(serviceName)
                         }
@@ -537,21 +549,25 @@ class WifiChessSession(
 
                 peer.soTimeout = 0
                 output = writer
-                _state.value = _state.value.copy(
-                    status = WifiStatus.CONNECTED,
-                    message = "Connected. You play Black."
-                )
+                synchronized(stateLock) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.CONNECTED,
+                        message = "Connected. You play Black."
+                    )
+                }
                 lastInboundAtNanos = System.nanoTime()
                 startHeartbeat()
                 readMessages(reader)
 
                 if (!closed) {
                     closePeerConnection()
-                    _state.value = WifiSessionState(
-                        status = WifiStatus.DISCOVERING,
-                        message = "Connection ended. Searching for the host again...",
-                        hosts = emptyList()
-                    )
+                    synchronized(stateLock) {
+                        _state.value = WifiSessionState(
+                            status = WifiStatus.DISCOVERING,
+                            message = "Connection ended. Searching for the host again...",
+                            hosts = emptyList()
+                        )
+                    }
                     delay(1_500)
                     if (!closed) startDiscovery()
                 }
@@ -562,11 +578,13 @@ class WifiChessSession(
                         error,
                         "Could not connect to the selected host."
                     )
-                    _state.value = WifiSessionState(
-                        status = WifiStatus.DISCOVERING,
-                        message = "$reason Searching again automatically...",
-                        hosts = emptyList()
-                    )
+                    synchronized(stateLock) {
+                        _state.value = WifiSessionState(
+                            status = WifiStatus.DISCOVERING,
+                            message = "$reason Searching again automatically...",
+                            hosts = emptyList()
+                        )
+                    }
                     delay(2_000)
                     if (!closed) startDiscovery()
                 }
