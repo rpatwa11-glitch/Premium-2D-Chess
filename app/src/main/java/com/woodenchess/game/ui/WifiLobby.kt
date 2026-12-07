@@ -40,7 +40,7 @@ import com.woodenchess.game.network.WifiSessionState
 import com.woodenchess.game.network.WifiStatus
 
 private val LobbyBackground = Color(0xFF1D2521)
-private val LobbyPanel = Color(0xFF303D35)
+private val LobbyPanelColor = Color(0xFF303D35)
 private val LobbyAccent = Color(0xFFA9B9A0)
 private val LobbyText = Color(0xFFE2E6DC)
 private val LobbyMuted = Color(0xFFB7C0B4)
@@ -114,7 +114,7 @@ fun WifiLobby(
 
         Spacer(Modifier.height(24.dp))
 
-        LobbyPanel {
+        LobbySection {
             Text(
                 "HOST A GAME",
                 color = LobbyAccent,
@@ -288,11 +288,11 @@ fun WifiLobby(
 }
 
 @Composable
-private fun LobbyPanel(content: @Composable () -> Unit) {
+private fun LobbySection(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(LobbyPanel, RoundedCornerShape(16.dp))
+            .background(LobbyPanelColor, RoundedCornerShape(16.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.Center
     ) {
