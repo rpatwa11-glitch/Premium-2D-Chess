@@ -69,7 +69,10 @@ class WifiChessSession(val role: WifiRole) {
     @Volatile
     private var closed = false
 
+    @Volatile
     private var serverSocket: ServerSocket? = null
+
+    @Volatile
     private var connection: Socket? = null
 
     @Volatile
@@ -87,7 +90,8 @@ class WifiChessSession(val role: WifiRole) {
             try {
                 val server = ServerSocket(PORT)
                 serverSocket = server
-                val ip = findLocalIpv4() ?: "IP not found"
+                val ip = findLocalIpv4()
+                    ?: throw IOException("No Wi-Fi IP found. Connect this phone to Wi-Fi or enable its hotspot.")
                 val pin = "%06d".format(random.nextInt(1_000_000))
 
                 _state.value = WifiSessionState(
