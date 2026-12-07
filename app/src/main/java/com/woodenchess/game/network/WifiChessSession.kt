@@ -27,7 +27,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
-import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 
 enum class WifiRole {
@@ -74,7 +73,6 @@ class WifiChessSession(
 
     private val job = SupervisorJob()
     private val ioScope = CoroutineScope(job + Dispatchers.IO)
-    private val random = SecureRandom()
     private val sendLock = Any()
     private val nsdManager =
         context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -95,8 +93,8 @@ class WifiChessSession(
         }
 
     private val multicastLock: WifiManager.MulticastLock? =
-        wifiManager?.createMulticastLock("WoodenChess:NSD").apply {
-            this?.setReferenceCounted(false)
+        wifiManager?.createMulticastLock("WoodenChess:NSD")?.apply {
+            setReferenceCounted(false)
         }
 
     @Volatile
