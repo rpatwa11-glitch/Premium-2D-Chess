@@ -180,7 +180,7 @@ class WifiChessSession(
                 if (!closed) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.ERROR,
-                        message = error.message ?: "Could not start the Wi-Fi game."
+                        message = describeNetworkError(error, "Could not start the Wi-Fi game.")
                     )
                 }
             }
@@ -253,7 +253,7 @@ class WifiChessSession(
                 if (!closed) {
                     _state.value = _state.value.copy(
                         status = WifiStatus.ERROR,
-                        message = error.message ?: "Could not connect to the host."
+                        message = describeNetworkError(error, "Could not connect to the host.")
                     )
                 }
             }
@@ -316,7 +316,7 @@ class WifiChessSession(
                     output = null
                     _state.value = _state.value.copy(
                         status = WifiStatus.ERROR,
-                        message = "Connection lost: ${error.message ?: "network error"}"
+                        message = describeNetworkError(error, "Connection lost. Please reconnect.")
                     )
                 }
             }
@@ -381,6 +381,26 @@ class WifiChessSession(
     private fun releaseWifiLock() {
         runCatching {
             if (wifiLock?.isHeld == true) wifiLock?.release()
+        }
+    }
+
+    private fun describeNetworkError(
+        error: Exception,
+        fallback: String
+    ): String {
+        val detail = error.message.orEmpty()
+
+        return when {
+            detail.contains("reset", ignoreCase = true) ||
+                detail.contains("broken pipe", ignoreCase = true) ||
+                detail.contains("socket closed", ignoreCase = true) ->
+                "Connection reset. Keep both phones on the same Wi-Fi or hotspot, turn off VPN, and avoid guest Wi-Fi or AP isolation. Then reconnect."
+
+            detail.contains("timed out", ignoreCase = true) ->
+                "Connection timed out. Check the host IP, Wi-Fi signal and that both phones are on the same network."
+
+            detail.isNotBlank() -> detail
+            else -> fallback
         }
     }
 
