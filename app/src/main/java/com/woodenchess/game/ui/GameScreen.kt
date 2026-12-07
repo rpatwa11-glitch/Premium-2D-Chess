@@ -22,6 +22,7 @@ import com.woodenchess.game.network.WifiSessionState
 import com.woodenchess.game.network.WifiStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
