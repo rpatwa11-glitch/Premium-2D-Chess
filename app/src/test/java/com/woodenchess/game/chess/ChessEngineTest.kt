@@ -250,6 +250,7 @@ class ChessEngineTest {
         put(board, 7, 4, PieceType.KING, PieceColor.WHITE)
         put(board, 0, 4, PieceType.KING, PieceColor.BLACK)
         put(board, 5, 2, PieceType.KNIGHT, PieceColor.WHITE)
+        put(board, 2, 5, PieceType.KNIGHT, PieceColor.BLACK)
 
         val position = ChessPosition(
             board = board,
