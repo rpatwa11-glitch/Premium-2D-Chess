@@ -148,6 +148,67 @@ class WifiChessSession(
 
     private val resolvingNames = ConcurrentHashMap.newKeySet<String>()
 
+    private fun registerHostService(serviceName: String) {
+        if (closed) return
+
+        val service = NsdServiceInfo().apply {
+            this.serviceName = serviceName
+            serviceType = SERVICE_TYPE
+            port = PORT
+        }
+
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(info: NsdServiceInfo) {
+                registeredService = info
+                if (!closed && _state.value.status != WifiStatus.CONNECTED) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.HOSTING,
+                        message = "Host is visible. Waiting for the other player."
+                    )
+                }
+            }
+
+            override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
+                if (!closed) {
+                    _state.value = _state.value.copy(
+                        status = WifiStatus.HOSTING,
+                        message = "Host is running. Nearby search is using local Wi-Fi fallback."
+                    )
+                }
+            }
+
+            override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
+
+            override fun onUnregistrationFailed(
+                info: NsdServiceInfo,
+                errorCode: Int
+            ) = Unit
+        }
+
+        registrationListener = listener
+        try {
+            nsdManager.registerService(
+                service,
+                NsdManager.PROTOCOL_DNS_SD,
+                listener
+            )
+        } catch (_: Exception) {
+            _state.value = _state.value.copy(
+                status = WifiStatus.HOSTING,
+                message = "Host is running. Nearby search is using local Wi-Fi fallback."
+            )
+        }
+    }
+
+    private fun closePeerConnection() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        val peer = connection
+        connection = null
+        output = null
+        runCatching { peer?.close() }
+    }
+
     fun startHosting() {
         if (role != WifiRole.HOST || closed) return
 
@@ -173,47 +234,7 @@ class WifiChessSession(
 
                 val serviceName = "WoodenChess-$model"
                 startBroadcastResponder(serviceName)
-
-                val service = NsdServiceInfo().apply {
-                    this.serviceName = serviceName
-                    serviceType = SERVICE_TYPE
-                    port = PORT
-                }
-
-                val listener = object : NsdManager.RegistrationListener {
-                    override fun onServiceRegistered(info: NsdServiceInfo) {
-                        registeredService = info
-                        if (!closed) {
-                            _state.value = WifiSessionState(
-                                status = WifiStatus.HOSTING,
-                                message = "Game found nearby. Waiting for the other player."
-                            )
-                        }
-                    }
-
-                    override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
-                        if (!closed) {
-                            _state.value = WifiSessionState(
-                                status = WifiStatus.HOSTING,
-                                message = "Using local Wi-Fi search fallback (NSD error $errorCode). Waiting for a player."
-                            )
-                        }
-                    }
-
-                    override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
-
-                    override fun onUnregistrationFailed(
-                        info: NsdServiceInfo,
-                        errorCode: Int
-                    ) = Unit
-                }
-
-                registrationListener = listener
-                nsdManager.registerService(
-                    service,
-                    NsdManager.PROTOCOL_DNS_SD,
-                    listener
-                )
+                registerHostService(serviceName)
 
                 while (!closed) {
                     val peer = server.accept()
@@ -221,6 +242,7 @@ class WifiChessSession(
                     peer.keepAlive = true
                     peer.soTimeout = 8_000
 
+                    var accepted = false
                     try {
                         val reader = BufferedReader(
                             InputStreamReader(
@@ -243,6 +265,7 @@ class WifiChessSession(
 
                             connection = peer
                             output = writer
+                            accepted = true
                             stopBroadcastResponder()
                             unregisterService()
                             _state.value = _state.value.copy(
@@ -251,14 +274,29 @@ class WifiChessSession(
                             )
                             startHeartbeat()
                             readMessages(reader)
-                            break
-                        }
-                    } catch (_: Exception) {
-                        // Ignore unrelated or incomplete local-network connections.
-                    }
 
-                    if (connection !== peer) {
-                        runCatching { peer.close() }
+                            if (!closed) {
+                                closePeerConnection()
+                                _state.value = WifiSessionState(
+                                    status = WifiStatus.HOSTING,
+                                    message = "Player disconnected. Waiting for another player..."
+                                )
+                                startBroadcastResponder(serviceName)
+                                registerHostService(serviceName)
+                            }
+                        }
+                    } catch (error: Exception) {
+                        if (!closed && accepted) {
+                            closePeerConnection()
+                            _state.value = WifiSessionState(
+                                status = WifiStatus.HOSTING,
+                                message = "Player disconnected. Waiting for another player..."
+                            )
+                            startBroadcastResponder(serviceName)
+                            registerHostService(serviceName)
+                        }
+                    } finally {
+                        if (!accepted) runCatching { peer.close() }
                     }
                 }
             } catch (error: Exception) {
@@ -413,8 +451,14 @@ class WifiChessSession(
                 )
                 startHeartbeat()
                 readMessages(reader)
+
+                if (!closed) {
+                    closePeerConnection()
+                    startDiscovery()
+                }
             } catch (error: Exception) {
                 if (!closed) {
+                    closePeerConnection()
                     failSession(
                         describeNetworkError(error, "Could not connect to the selected host.")
                     )
@@ -697,35 +741,35 @@ class WifiChessSession(
                 writer.write(line)
                 writer.newLine()
                 writer.flush()
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 if (!closed) {
-                    failSession(
-                        describeNetworkError(error, "Connection lost. Please reconnect.")
-                    )
+                    runCatching { connection?.close() }
                 }
             }
         }
     }
 
     private suspend fun readMessages(reader: BufferedReader) {
-        while (!closed) {
-            val line = reader.readLine() ?: break
-            when {
-                line == "PING" -> sendLine("PONG")
-                line == "PONG" -> Unit
-                line == "RESTART" -> _incoming.emit(WifiCommand.Restart)
-                line == "DRAW" -> _incoming.emit(WifiCommand.DrawClaim)
-                line == "CLOSE" -> break
-                line.startsWith("MOVE|") -> parseMove(line)?.let {
-                    _incoming.emit(WifiCommand.Move(it))
+        try {
+            while (!closed) {
+                val line = reader.readLine() ?: break
+                when {
+                    line == "PING" -> sendLine("PONG")
+                    line == "PONG" -> Unit
+                    line == "RESTART" -> _incoming.emit(WifiCommand.Restart)
+                    line == "DRAW" -> _incoming.emit(WifiCommand.DrawClaim)
+                    line == "CLOSE" -> break
+                    line.startsWith("MOVE|") -> parseMove(line)?.let {
+                        _incoming.emit(WifiCommand.Move(it))
+                    }
                 }
             }
-        }
-
-        heartbeatJob?.cancel()
-        heartbeatJob = null
-        if (!closed) {
-            failSession("The other player disconnected. Search again to reconnect.")
+        } catch (_: Exception) {
+            // A peer disconnect is handled by the host/guest caller so the
+            // listening socket can remain open and the guest can search again.
+        } finally {
+            heartbeatJob?.cancel()
+            heartbeatJob = null
         }
     }
 
