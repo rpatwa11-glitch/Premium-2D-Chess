@@ -2,7 +2,6 @@
 package com.woodenchess.game.chess
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -44,34 +43,26 @@ class ChessEngineTest {
     @Test
     fun initialPositionHasTwentyLegalMoves() {
         val position = ChessEngine.initialPosition()
-
         assertEquals(20, ChessEngine.legalMoves(position).size)
     }
 
     @Test
     fun whitePawnCanMoveTwoSquaresInitially() {
         val position = ChessEngine.initialPosition()
-
         val move = ChessMove(6, 4, 4, 4)
         val next = ChessEngine.makeMove(position, move)
 
         assertNotNull(next)
         assertEquals(PieceColor.BLACK, next!!.turn)
-        assertEquals(
-            EnPassantTarget(5, 4),
-            next.enPassant
-        )
+        assertEquals(EnPassantTarget(5, 4), next.enPassant)
     }
 
     @Test
     fun illegalMoveIsRejected() {
         val position = ChessEngine.initialPosition()
-
         val illegalMove = ChessMove(6, 4, 3, 4)
 
-        assertNull(
-            ChessEngine.makeMove(position, illegalMove)
-        )
+        assertNull(ChessEngine.makeMove(position, illegalMove))
     }
 
     @Test
@@ -84,16 +75,12 @@ class ChessEngineTest {
 
         val position = customPosition(
             board = board,
-            castling = CastlingRights(
-                whiteKingSide = true
-            )
+            castling = CastlingRights(whiteKingSide = true)
         )
 
         val castleMove = ChessMove(7, 4, 7, 6)
 
-        assertTrue(
-            ChessEngine.legalMoves(position).contains(castleMove)
-        )
+        assertTrue(ChessEngine.legalMoves(position).contains(castleMove))
     }
 
     @Test
@@ -112,9 +99,7 @@ class ChessEngineTest {
 
         val move = ChessMove(3, 4, 2, 3)
 
-        assertTrue(
-            ChessEngine.legalMoves(position).contains(move)
-        )
+        assertTrue(ChessEngine.legalMoves(position).contains(move))
 
         val next = ChessEngine.makeMove(position, move)
 
@@ -136,13 +121,12 @@ class ChessEngineTest {
 
         val position = customPosition(board)
 
-        val promotionMoves = ChessEngine.legalMoves(position)
-            .filter {
-                it.fromRow == 1 &&
+        val promotionMoves = ChessEngine.legalMoves(position).filter {
+            it.fromRow == 1 &&
                 it.fromCol == 0 &&
                 it.toRow == 0 &&
                 it.toCol == 0
-            }
+        }
 
         assertEquals(4, promotionMoves.size)
 
@@ -163,48 +147,52 @@ class ChessEngineTest {
     fun knightMovesAreLegalFromInitialPosition() {
         val position = ChessEngine.initialPosition()
 
-        val knightMoves = ChessEngine.legalMovesFrom(
-            position, 7, 1
-        )
+        val knightMoves = ChessEngine.legalMovesFrom(position, 7, 1)
 
         assertEquals(2, knightMoves.size)
-        assertTrue(
-            knightMoves.contains(ChessMove(7, 1, 5, 0))
-        )
-        assertTrue(
-            knightMoves.contains(ChessMove(7, 1, 5, 2))
-        )
+        assertTrue(knightMoves.contains(ChessMove(7, 1, 5, 0)))
+        assertTrue(knightMoves.contains(ChessMove(7, 1, 5, 2)))
     }
 
-    @Test
-    fun threefoldRepetitionIsDetected() {
+    private fun repeatKnightCycle(
+        cycles: Int
+    ): ChessPosition {
         var position = ChessEngine.initialPosition()
 
-        val moves = listOf(
-            ChessMove(7, 6, 5, 5),
-            ChessMove(0, 6, 2, 5),
-            ChessMove(5, 5, 7, 6),
-            ChessMove(2, 5, 0, 6),
-
+        val cycle = listOf(
             ChessMove(7, 6, 5, 5),
             ChessMove(0, 6, 2, 5),
             ChessMove(5, 5, 7, 6),
             ChessMove(2, 5, 0, 6)
         )
 
-        for (move in moves) {
-            position = ChessEngine.makeMove(position, move)
-                ?: throw AssertionError("Expected legal move: $move")
+        repeat(cycles) {
+            for (move in cycle) {
+                position = ChessEngine.makeMove(position, move)
+                    ?: throw AssertionError("Expected legal move: $move")
+            }
         }
 
-        assertEquals(
-            PositionStatus.DRAW,
-            ChessEngine.status(position)
-        )
+        return position
     }
 
     @Test
-    fun fiftyMoveRuleDrawIsDetected() {
+    fun threefoldRepetitionAllowsDrawClaimButDoesNotEndAutomatically() {
+        val position = repeatKnightCycle(2)
+
+        assertTrue(ChessEngine.canClaimDraw(position))
+        assertEquals(PositionStatus.ACTIVE, ChessEngine.status(position))
+    }
+
+    @Test
+    fun fivefoldRepetitionAutomaticallyEndsGame() {
+        val position = repeatKnightCycle(4)
+
+        assertEquals(PositionStatus.DRAW, ChessEngine.status(position))
+    }
+
+    @Test
+    fun fiftyMoveRuleAllowsDrawClaimButDoesNotEndAutomatically() {
         val board = emptyBoard()
 
         put(board, 7, 4, PieceType.KING, PieceColor.WHITE)
@@ -216,10 +204,24 @@ class ChessEngineTest {
             halfmoveClock = 100
         )
 
-        assertEquals(
-            PositionStatus.DRAW,
-            ChessEngine.status(position)
+        assertTrue(ChessEngine.canClaimDraw(position))
+        assertEquals(PositionStatus.ACTIVE, ChessEngine.status(position))
+    }
+
+    @Test
+    fun seventyFiveMoveRuleAutomaticallyEndsGame() {
+        val board = emptyBoard()
+
+        put(board, 7, 4, PieceType.KING, PieceColor.WHITE)
+        put(board, 0, 4, PieceType.KING, PieceColor.BLACK)
+        put(board, 6, 0, PieceType.ROOK, PieceColor.WHITE)
+
+        val position = customPosition(
+            board = board,
+            halfmoveClock = 150
         )
+
+        assertEquals(PositionStatus.DRAW, ChessEngine.status(position))
     }
 
     @Test
@@ -231,9 +233,6 @@ class ChessEngineTest {
 
         val position = customPosition(board)
 
-        assertEquals(
-            PositionStatus.DRAW,
-            ChessEngine.status(position)
-        )
+        assertEquals(PositionStatus.DRAW, ChessEngine.status(position))
     }
 }
