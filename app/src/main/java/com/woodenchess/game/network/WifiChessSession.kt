@@ -24,11 +24,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 enum class WifiRole {
@@ -88,8 +88,8 @@ class WifiChessSession(
     private val _state = MutableStateFlow(WifiSessionState())
     val state = _state.asStateFlow()
 
-    private val _incoming = MutableSharedFlow<WifiCommand>(extraBufferCapacity = 32)
-    val incoming = _incoming.asSharedFlow()
+    private val incomingChannel = Channel<WifiCommand>(Channel.BUFFERED)
+    val incoming = incomingChannel.receiveAsFlow()
 
     @Volatile
     private var closed = false
@@ -431,6 +431,7 @@ class WifiChessSession(
         client.stopAdvertising()
         client.stopDiscovery()
         client.stopAllEndpoints()
+        incomingChannel.close()
 
         connectedEndpointId = null
         pendingEndpointId = null
@@ -480,14 +481,14 @@ class WifiChessSession(
 
     private fun handleIncomingMessage(message: String) {
         when {
-            message == "RESTART" -> _incoming.tryEmit(WifiCommand.Restart)
-            message == "DRAW" -> _incoming.tryEmit(WifiCommand.DrawClaim)
-            message == "SYNC_REQUEST" -> _incoming.tryEmit(WifiCommand.SyncRequest)
+            message == "RESTART" -> incomingChannel.trySend(WifiCommand.Restart)
+            message == "DRAW" -> incomingChannel.trySend(WifiCommand.DrawClaim)
+            message == "SYNC_REQUEST" -> incomingChannel.trySend(WifiCommand.SyncRequest)
             message.startsWith("SYNC|") -> parseSync(message)?.let {
-                _incoming.tryEmit(it)
+                incomingChannel.trySend(it)
             }
             message.startsWith("MOVE|") -> parseMove(message)?.let {
-                _incoming.tryEmit(WifiCommand.Move(it))
+                incomingChannel.trySend(WifiCommand.Move(it))
             }
         }
     }
