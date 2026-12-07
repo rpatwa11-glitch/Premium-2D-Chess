@@ -658,22 +658,21 @@ fun GameScreen(
                         .fillMaxWidth()
                         .background(Panel, RoundedCornerShape(10.dp))
                         .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(host.serviceName, color = Cream, fontWeight = FontWeight.Bold)
-                        Text("Nearby host", color = Muted, fontSize = 10.sp)
-                    }
-                    Button(
-                        onClick = { wifiSession?.connectToHost(host) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Sage,
-                            contentColor = Background
+                        Text(
+                            "Nearby host • connecting automatically",
+                            color = Muted,
+                            fontSize = 10.sp
                         )
-                    ) {
-                        Text("RECONNECT")
                     }
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = Sage,
+                        strokeWidth = 2.dp
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
             }
